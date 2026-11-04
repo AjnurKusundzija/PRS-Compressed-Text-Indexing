@@ -2,17 +2,19 @@
 
 Sekvencijalna implementacija FM-indexa u C++17. Trenutno su implementirani
 Suffix Array, BWT, C tabela, checkpoint rank, backward search i locate.
-Komponente su povezane klasom `FMIndex`; slijedi konzolna aplikacija.
+Komponente su povezane klasom `FMIndex`, a konzolna aplikacija podržava više
+pretraga nad jednom izgradnjom indeksa.
 Nema vanjskih biblioteka ni paralelizacije u algoritmu.
 
 ## Struktura
 
 - `include/fm_index/`: javni interfejs biblioteke, nezavisan od ulaza/izlaza.
 - `src/`: implementacije algoritama.
+- `app/`: konzolni ulaz/izlaz, odvojen od biblioteke.
 - `tests/`: samostalni testni program pokrenut putem CTest-a.
 - `docs/`: postojeća literatura.
 
-Buduća konzolna aplikacija pozivat će biblioteku. Učitavanje dokumenata neće biti
+Konzolna aplikacija poziva biblioteku. Učitavanje dokumenata neće biti
 dio indeksnih algoritama. Iz SA konstruišemo BWT, zatim C tabelu i checkpoint
 rank strukturu; backward search daje SA interval, a locate iz njega vraća
 pozicije. Trenutno zadržavamo puni SA. Uzorkovanje SA i druge rank strukture
@@ -56,6 +58,107 @@ ctest --preset release
 Preseti ne sadrže apsolutne putanje do lokalne instalacije alata. Debug i Release
 koriste odvojene build direktorije. Build sistem može paralelno kompajlirati
 datoteke; sam algoritam ostaje strogo sekvencijalan.
+
+## Pokretanje konzolne aplikacije
+
+### Iz VS Code-a
+
+Otvoriti cijeli direktorij repozitorija preko **File > Open Folder**, ne samo
+`main.cpp`. Projektne postavke u `.vscode/` koriste postojeće Debug CMake
+presete i MSYS2 UCRT64 instalaciju na `C:/msys64/ucrt64`.
+
+- Otvoriti `app/main.cpp` i kliknuti Run/Debug dugme gore desno. Ako se pojavi
+  izbor konfiguracije, izabrati **PRS: FM-index (Debug)**. Ne birati automatski
+  ponuđenu **build and debug active file** konfiguraciju: ona gradi samo jednu
+  datoteku, bez CMake biblioteke.
+- Padajući meni uz dugme omogućava **Run C/C++ File** i **Debug C/C++ File**.
+  Oba koriste projektnu launch konfiguraciju nakon izbora.
+- **F5** pokreće s debuggerom; **Ctrl+F5** bez debuggera. Odabrana konfiguracija
+  u Run and Debug panelu treba biti **PRS: FM-index (Debug)**.
+- Tekst i obrasce unositi u panel **Terminal**, ne u Debug Console.
+- **Ctrl+Shift+B** izvršava podrazumijevani CMake Debug build bez pokretanja.
+- Debug sesiju moguće je zaustaviti pomoću **Shift+F5**.
+
+`tasks.json` prvo poziva `cmake --preset debug`, zatim
+`cmake --build --preset debug`. `launch.json` pokreće dobijeni
+`build/debug/fm_index_cli.exe` uz GDB iz iste UCRT64 instalacije. PATH je
+postavljen i za build i za pokretanje, zbog alata i runtime DLL biblioteka.
+`settings.json` povezuje IntelliSense s CMake Tools i podešava UCRT64 kompajler.
+Preporučene C/C++ i CMake Tools ekstenzije navedene su u `extensions.json`.
+Ako je MSYS2 instaliran drugdje, prilagoditi putanje u `.vscode/` datotekama;
+zajednički CMake preseti i dalje nemaju apsolutne putanje do alata.
+
+Klik na dugme i naredbe u terminalu koriste isti CMake build sistem. VS Code
+samo automatizuje njegovo pozivanje i pokretanje izgrađene aplikacije.
+
+### Iz PowerShella
+
+Nakon Release builda, iz korijena repozitorija u PowerShellu:
+
+```powershell
+$env:Path = "C:\msys64\ucrt64\bin;" + $env:Path
+.\build\release\fm_index_cli.exe
+```
+
+Putanja do UCRT64 alata potrebna je i za njihove runtime DLL biblioteke; postaviti
+je ponovo ako je otvorena nova PowerShell sesija.
+
+Prvi red je tekst za indeksiranje. Svaki naredni red je novi obrazac za isti
+indeks. Tekst se indeksira samo jednom. Koristi se `getline`, pa se čuvaju
+razmaci, uključujući početne i završne; jedan red ne može sadržavati novi red
+kao dio teksta ili obrasca. Prazan tekst je dozvoljen, a prazan obrazac se
+odbija jasnom porukom i aplikacija nastavlja čekati naredni. Red koji sadrži
+samo jedan razmak nije prazan obrazac.
+
+Primjer sesije:
+
+```text
+FM-index: unesite tekst u jednom redu.
+Tekst: BANANA
+Indeks je izgradjen. Duzina teksta: 6 bajtova.
+Unesite obrazac u jednom redu. Za izlaz zavrsite ulaz (EOF).
+Obrazac: ANA
+Broj pojavljivanja: 2
+Pozicije: [1, 3]
+Obrazac: NA
+Broj pojavljivanja: 2
+Pozicije: [2, 4]
+Obrazac: XYZ
+Broj pojavljivanja: 0
+Pozicije: []
+```
+
+Za izlaz na Windowsu pritisnuti Ctrl+Z pa Enter na početku novog reda (EOF).
+Nema rezervisane riječi za izlaz: `exit` je običan obrazac za pretragu. EOF prije
+unosa teksta završava program bez izgradnje indeksa; EOF nakon teksta ili upita
+također završava uredno. Posljednji red bez završnog novog reda se obrađuje.
+Uspješan završetak vraća izlazni kod 0; greške čitanja ili izuzeci kod 1 i poruku
+na standardnom izlazu za greške. Prazan obrazac nije fatalna greška sesije.
+
+Za brzu provjeru kroz PowerShell pipeline:
+
+```powershell
+"BANANA", "ANA", "NA", "XYZ" | .\build\release\fm_index_cli.exe
+```
+
+Aplikacija radi s bajtovima. Za direktan UTF-8 unos naših slova Windows terminal
+treba koristiti UTF-8 kodnu stranicu (`chcp 65001` prije pokretanja aplikacije).
+Kod prosljeđivanja sadržaja kroz pipeline, kodiranje zavisi i od verzije i
+postavki PowerShella. Tekst i obrasci moraju biti istog kodiranja; biblioteka
+ne vrši konverziju niti normalizaciju. Vraćene pozicije su bajtne, pa u UTF-8
+tekstu nisu nužno indeksi vidljivih znakova. Poruke aplikacije koriste ASCII.
+
+CLI koristi samo `FMIndex` interfejs. Za upit poziva `locate` jednom i ispisuje
+`positions.size()` kao broj pojavljivanja, bez druge backward pretrage kroz
+`count`. Nakon izgradnje indeksa oslobađa bafer originalnog teksta. Ponašanje
+jezgra i podrazumijevani checkpoint razmak 256 ostaju isti.
+
+CTest pokreće stvarni izvršni program s pripremljenim ulaznim datotekama i
+provjerava deset scenarija: referentne primjere, više upita/izgradnju jednom,
+preklapanja, razmake, odbijanje praznog obrasca, prazan tekst, EOF prije i nakon
+teksta, završni red bez novog reda, UTF-8 i odsustvo rezervisane riječi za izlaz.
+Te datoteke nastaju isključivo u build direktoriju. CLI se gradi i kada je
+`BUILD_TESTING=OFF`; testiranje nije uslov za postojanje aplikacije.
 
 ## Suffix Array
 

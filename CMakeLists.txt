@@ -24,6 +24,10 @@ function(enable_project_warnings target)
 endfunction()
 enable_project_warnings(fm_index)
 
+add_executable(fm_index_cli app/main.cpp)
+target_link_libraries(fm_index_cli PRIVATE fm_index)
+enable_project_warnings(fm_index_cli)
+
 include(CTest)
 if(BUILD_TESTING)
     add_executable(suffix_array_tests tests/suffix_array_tests.cpp)
@@ -60,4 +64,10 @@ if(BUILD_TESTING)
     target_link_libraries(fm_index_tests PRIVATE fm_index)
     enable_project_warnings(fm_index_tests)
     add_test(NAME fm_index COMMAND fm_index_tests)
+
+    add_test(NAME cli COMMAND "${CMAKE_COMMAND}"
+        "-DCLI=$<TARGET_FILE:fm_index_cli>"
+        "-DTEST_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli_tests"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_tests.cmake"
+    )
 endif()
