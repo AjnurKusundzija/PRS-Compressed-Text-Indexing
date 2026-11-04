@@ -1,7 +1,7 @@
 # PRS — Compressed Text Indexing
 
 Sekvencijalna implementacija FM-indexa u C++17. Trenutno su implementirani
-Suffix Array, BWT i C tabela; rank, backward search i locate slijede nakon
+Suffix Array, BWT, C tabela i checkpoint rank; backward search i locate slijede nakon
 pregleda ove komponente. Nema vanjskih biblioteka ni paralelizacije u algoritmu.
 
 ## Struktura
@@ -179,3 +179,92 @@ originalnom tekstu, te provjeravaju granice grupa preko SA. Obuhvaćeni su pozna
 primjeri, svi tekstovi nad tri znaka do dužine 7, 1.000 nasumičnih ulaza, svi
 bajtovi, UTF-8 i neispravni ulazi. Tekst od 70.000 istih bajtova provjerava da
 brojači nisu ograničeni na raspon 16-bitnog tipa za simbole.
+
+## Occ/rank s kontrolnim tačkama
+
+`rank(s, end)` broji kodirani simbol `s` u BWT prefiksu `[0, end)`: početak je
+uključen, kraj nije. `end=0` označava prazan prefiks, a `end=size()` cijeli BWT.
+Ova konvencija će se koristiti i u budućoj backward search implementaciji.
+
+```cpp
+#include "fm_index/checkpoint_rank.hpp"
+#include "fm_index/suffix_array.hpp"
+#include <utility>
+
+const auto sa = fm_index::build_suffix_array("banana");
+auto bwt = fm_index::build_bwt("banana", sa);
+// C tabelu, ako je potrebna, izgraditi prije premještanja bwt-a.
+const fm_index::CheckpointRank occ(std::move(bwt), 3);
+// occ sada posjeduje BWT bafer; više ne koristimo premješteni bwt kao ulaz.
+const auto count = occ.rank(98, 7); // Tri 'a' u svih sedam BWT simbola.
+```
+
+`CheckpointRank` je klasa: zajedno čuva BWT, parametre i kontrolne brojače, a
+`rank` je njena funkcija članica. Konstruktor prima BWT po vrijednosti: obična
+lvalue varijabla kopira se, dok `std::move(bwt)` omogućava preuzimanje njenog
+bafera. Tako nema zavisnosti od životnog vijeka vanjskog niza, a u konačnom
+indeksu možemo izbjeći dupliranje BWT-a. `std::move` sam ne kopira niti premješta
+elemente; omogućava odgovarajućem konstruktoru da preuzme resurse.
+
+Podrazumijevani razmak kontrolnih tačaka je 256 simbola, a konstruktor dozvoljava
+drugu pozitivnu vrijednost. Svaka tačka čuva frekvencije prije svoje granice.
+Za `annb$aa` i razmak 3, stvarni brojači su:
+
+| Granica prefiksa | Obuhvaćeni prefiks | `$` | `a` | `b` | `n` |
+|---|---|---:|---:|---:|---:|
+| 0 | prazan | 0 | 0 | 0 | 0 |
+| 3 | `ann` | 0 | 1 | 0 | 2 |
+| 6 | `annb$a` | 1 | 2 | 1 | 2 |
+
+Za `rank(a, 7)` uzima se tačka `floor(7/3)=2`, koja predstavlja granicu 6.
+Njen brojač za `a` je 2. Pregleda se samo BWT `[6,7)`, odnosno posljednje `a`,
+pa je rezultat `2+1=3`. Za `rank(a,6)` odgovor je direktno 2, bez skeniranja.
+Za `rank(a,5)` uzima se granica 3 i pregleda `[3,5)`, odnosno `b$`, pa ostaje 1.
+
+Prvi konstrukcijski prolaz prebrojava i provjerava kodirane simbole. Svakom
+prisutnom simbolu dodjeljuje se kompaktna kolona. Naprimjer, ovdje su kolone
+`$ -> 0, a -> 1, b -> 2, n -> 3`, dok BWT i dalje koristi iste kodove 0–256.
+Fiksna mapa od 257 elemenata prevodi kod simbola u kolonu. Odsutan validni simbol
+odmah daje rank 0. Drugi prolaz puni kumulativne brojače i zapisuje ih na svakoj
+potpunoj granici bloka. Postoji i početna tačka za prazan prefiks. Ako je dužina
+BWT-a djeljiva razmakom, postoji i tačka na samom kraju.
+
+Kontrolne tačke su jedan ravan `vector<size_t>`, redom po tačkama, bez zasebne
+alokacije za svaku tačku. Element se nalazi na
+`checkpoints[checkpoint * sigma + column]`, gdje je `sigma` broj prisutnih
+simbola. Svaka tačka se piše kontinualno, a ostatak BWT-a čita sekvencijalno.
+Brojači su `size_t`, dok BWT ostaje niz 16-bitnih simbola.
+
+Za dužinu BWT-a `n`, razmak `B` i `sigma` prisutnih simbola, broj tačaka je
+`q = floor(n/B)+1`. Konstrukcija traje O(n + 257 + q*sigma). Checkpoint podaci
+zauzimaju `q*sigma*sizeof(size_t)` bajtova, uz vlastiti BWT od `2*n` bajtova,
+fiksnu mapu od 257 indeksa i male metapodatke. Pri konstrukciji se koriste i dva
+fiksna niza brojača; nema drugog radnog niza veličine ulaza.
+
+Rank učita jedan kontrolni brojač i pregleda tačno `end % B` BWT simbola za
+prisutan simbol: najviše `B-1`. U najgorem slučaju upit je O(B), umjesto O(end)
+kod brojanja od početka. Pri B=256 to je najviše 255 pregleda. To je granica
+količine rada, ne izmjereno ubrzanje u sekundama. Za male prefikse unutar prvog
+bloka nema manje pregledanih simbola nego pri direktnom brojanju. Priprema i
+memorija kontrolnih tačaka imaju smisla kada se indeks koristi za više upita.
+
+Za `n=1.000.000` i B=256 postoje 3.907 tačke. Sa svim 257 simbolima to je
+8.032.792 bajta brojača; sa samo četiri prisutna simbola 125.024 bajta. U oba
+slučaja treba dodati BWT i mapu. Veći razmak štedi brojače uz duže skeniranje,
+manji razmak povećava prostor uz kraće skeniranje. Nije urađen benchmark niti je
+256 proglašeno optimalnim razmakom. Ovo je uzorkovana rank struktura, još nije
+succinct/wavelet reprezentacija konačnog kompresovanog indeksa.
+
+Konstruktor odbija razmak 0, simbole izvan 0–256 i ulaz bez tačno jednog završnog
+simbola (`invalid_argument`). `rank` odbija nevalidan simbol ili kraj iza BWT-a
+(`out_of_range`), čak i kada validni simbol nije prisutan. BWT `{0}` je validan
+za prazan izvorni tekst. Kao ni C tabela, rank ne dokazuje da je ulaz zaista BWT
+nekog teksta. Prevelika tabela prijavljuje `length_error`, a nedostatak memorije
+može izazvati standardni alokacijski izuzetak.
+
+Testovi porede sve simbole na svim granicama prefiksa s nezavisnim direktnim
+brojanjem, za razmake 1, 3, 16 i 256. Uključuju sve tekstove nad tri znaka do
+dužine 5, nasumične ulaze, sve bajtove, UTF-8, odsutne simbole, tačne granice,
+razmak veći od ulaza, ekstremno velik razmak i neispravne argumente. Posebno se
+provjeravaju poznati `banana` upiti, preuzimanje/kopiranje BWT-a i brojači iznad
+65.535 na velikom ponovljenom tekstu.

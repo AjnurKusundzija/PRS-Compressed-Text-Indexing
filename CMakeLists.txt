@@ -9,6 +9,7 @@ add_library(fm_index
     src/suffix_array.cpp
     src/bwt.cpp
     src/c_table.cpp
+    src/checkpoint_rank.cpp
 )
 target_include_directories(fm_index PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(fm_index PUBLIC cxx_std_17)
@@ -36,4 +37,9 @@ if(BUILD_TESTING)
     target_link_libraries(c_table_tests PRIVATE fm_index)
     enable_project_warnings(c_table_tests)
     add_test(NAME c_table COMMAND c_table_tests)
+
+    add_executable(checkpoint_rank_tests tests/checkpoint_rank_tests.cpp)
+    target_link_libraries(checkpoint_rank_tests PRIVATE fm_index)
+    enable_project_warnings(checkpoint_rank_tests)
+    add_test(NAME checkpoint_rank COMMAND checkpoint_rank_tests)
 endif()
