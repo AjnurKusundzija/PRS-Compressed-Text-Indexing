@@ -1,8 +1,8 @@
 # PRS — Compressed Text Indexing
 
-Sekvencijalna implementacija FM-indexa u C++17. Trenutno je implementiran
-Suffix Array; BWT, C tabela, rank, backward search i locate slijede nakon pregleda
-ove komponente. Nema vanjskih biblioteka ni paralelizacije u algoritmu.
+Sekvencijalna implementacija FM-indexa u C++17. Trenutno su implementirani
+Suffix Array, BWT i C tabela; rank, backward search i locate slijede nakon
+pregleda ove komponente. Nema vanjskih biblioteka ni paralelizacije u algoritmu.
 
 ## Struktura
 
@@ -53,8 +53,8 @@ sortiranja. Pozicije su nulti bajtni indeksi, a ne indeksi Unicode znakova.
 Funkcija logički dodaje jedinstven završni simbol manji od svih bajtova. On nema
 rezervisanu vrijednost u ulazu: bajtovi se pri početnom sortiranju preslikavaju na
 1–256, a završni simbol na 0. Za tekst dužine `m`, rezultat ima `m + 1` pozicija;
-prva je uvijek `m` (završni simbol). Prazan ulaz daje `{0}`. Prilikom buduće BWT
-konstrukcije mora se očuvati ovo razlikovanje završnog simbola i svih 256 bajtova.
+prva je uvijek `m` (završni simbol). Prazan ulaz daje `{0}`. BWT konstrukcija
+čuva ovo razlikovanje završnog simbola i svih 256 bajtova.
 
 Konstrukcija koristi prefix doubling: rangirani blokovi dužine `k` postaju
 blokovi dužine `2k`. Cikličnim pomjeranjem već sortiranih pozicija dobija se
@@ -85,3 +85,97 @@ sortiranjem sufiksa za sve tekstove nad tri znaka do dužine 7 i 1.000 nasumičn
 ulaza s fiksnim sjemenom. Dodatni tekst od 65.536 istih bajtova provjerava više
 doubling koraka bez skupog referentnog sortiranja. Testovi ne koriste `assert`,
 pa provjere ostaju aktivne i u Release konfiguraciji.
+
+## Burrows–Wheeler Transform (BWT)
+
+```cpp
+#include "fm_index/bwt.hpp"
+#include "fm_index/suffix_array.hpp"
+
+const auto sa = fm_index::build_suffix_array("banana");
+const auto bwt = fm_index::build_bwt("banana", sa);
+// {98, 111, 111, 99, 0, 98, 98}, odnosno simbolički "annb$aa".
+// '$' ovdje samo prikazuje poseban završni simbol, nije rezervisan ulazni bajt.
+```
+
+BWT uzima posljednju kolonu leksikografski sortiranih cikličnih rotacija teksta
+sa završnim simbolom. Matricu rotacija ne treba graditi: SA već daje redoslijed
+njihovih početaka. Za svaki red `i` koristimo simbol neposredno prije `SA[i]`.
+Ako je `SA[i] == 0`, prethodni simbol je završni simbol; inače je to ulazni bajt
+na poziciji `SA[i] - 1`.
+
+Za `banana`, SA je `[6, 5, 3, 1, 0, 4, 2]`, pa su prethodni simboli
+`[a, n, n, b, $, a, a]`. BWT čuva iste simbole kao izvorni tekst sa završnim
+simbolom, samo drugim redoslijedom. Sam po sebi još ne kompresuje podatke.
+
+Rezultat je `std::vector<BwtSymbol>`, gdje je `BwtSymbol` alias za
+`std::uint16_t`. Vrijednost `0` predstavlja završni simbol, a svaki ulazni bajt
+se kodira kao `bajt + 1` (vrijednosti 1–256). Tako su NUL, bajt 255 i pravi znak
+`$` dozvoljeni u ulazu, bez sudaranja sa završnim simbolom. Prazan tekst sa SA
+`{0}` daje BWT `{0}`. Za prikaz običnog bajta treba oduzeti 1; završni simbol
+mora se prikazati zasebno.
+
+Funkcija prima tekst i njegov već izgrađeni SA putem pogleda odnosno konstantne
+reference, bez kopiranja ili zadržavanja ulaza. Pozivalac mora dati ispravan,
+sortiran SA baš tog teksta. Provjeravaju se dužina i granice pozicija, uz
+`std::invalid_argument` za grešku. Jedinstvenost pozicija, njihov redoslijed i
+podudaranje sadržaja teksta nisu ponovo provjereni; provjera tih svojstava nije
+dio ove transformacije.
+
+Za `n = text.size() + 1`, konstrukcija traje O(n), uz O(1) dodatnog prostora
+izvan rezultata. BWT rezultat zauzima `2*n` bajtova na ciljnoj platformi, pored
+postojećeg ulaza i SA. SA se čita, a BWT piše sekvencijalno; čitanja izvornog
+teksta zavise od SA i mogu skakati po memoriji. Jedna alokacija rezultata je
+dovoljna. Kompaktniji bajtni zapis s odvojenom pozicijom završnog simbola moguć
+je kasnije, uz složenije rukovanje tom pozicijom; ovdje biramo jednostavan niz
+koji direktno predstavlja svih 257 simbola. Nije rađen benchmark.
+
+BWT testovi provjeravaju poznate rezultate, prazan tekst, ponavljanja, sve
+vrijednosti bajtova, literalni `$`, NUL i UTF-8 tekst s našim slovima.
+Nezavisna referenca direktno sortira ciklične rotacije malih ulaza, bez pozivanja
+SA implementacije. S njom se porede svi tekstovi nad tri znaka do dužine 7 i
+1.000 nasumičnih ulaza. Provjeravaju se i frekvencije simbola, veliki ponovljeni
+ulaz i prijavljivanje grešaka za pogrešne dužine ili pozicije izvan granica.
+
+## C tabela
+
+```cpp
+#include "fm_index/c_table.hpp"
+
+// bwt je rezultat build_bwt za "banana".
+const auto c = fm_index::build_c_table(bwt);
+// c[0] = 0    (završni simbol)
+// c[98] = 1   ('a' je kodirano kao 97 + 1)
+// c[99] = 4   ('b')
+// c[111] = 5  ('n')
+```
+
+`C[s]` je broj simbola strogo manjih od kodiranog simbola `s`, računajući i
+završni simbol. Za `banana$` frekvencije su `$:1, a:3, b:1, n:2`, pa je
+`C[$]=0, C[a]=1, C[b]=4, C[n]=5`. To su početne pozicije grupa simbola u
+sortiranoj prvoj koloni F (`$aaabnn`). C nije broj pojavljivanja samog simbola.
+Za odsutan simbol vrijednost je i dalje broj manjih simbola, odnosno mjesto
+gdje bi njegova grupa počela. Naprimjer, `C[c]=5` iako slova `c` nema u tekstu.
+
+Tabela se računa iz BWT-a jer BWT čuva frekvencije izvornog teksta sa završnim
+simbolom. Prvi prolaz prebrojava simbole. Drugi prolaz mijenja svaki brojač u
+zbir prethodnih frekvencija, bez uključivanja vlastite frekvencije. Koristi se
+isti niz za obje faze, bez ponovnog sortiranja, kopiranja BWT-a ili gradnje F.
+
+`CTable` je alias za `std::array<std::size_t, 257>`: kontinualan niz fiksne
+veličine, bez dinamičke alokacije. Indeksi su kodirani simboli 0–256, a elementi
+su brojači tipa `size_t`, jer mogu doseći dužinu ulaza. Na našoj 64-bitnoj
+platformi podatkovni prostor tabele je 2.056 bajtova. Konstrukcija traje
+O(n + 257), upit `C[s]` O(1). Pristup BWT-u je sekvencijalan, a histogram i
+kumulativni prolaz koriste malu tabelu. Nisu rađena mjerenja ubrzanja.
+
+Funkcija odbija vrijednosti izvan 0–256 i ulaz koji nema tačno jedan završni
+simbol, uz `std::invalid_argument`. Prazan izvorni tekst ima BWT `{0}`: tada je
+`C[0]=0`, a sve ostale vrijednosti su 1. Prazan BWT nije validan ulaz. Ne
+provjerava se je li dostavljeni niz zaista BWT nekog teksta.
+
+Testovi porede svih 257 stavki s direktnim prebrojavanjem manjih simbola u
+originalnom tekstu, te provjeravaju granice grupa preko SA. Obuhvaćeni su poznati
+primjeri, svi tekstovi nad tri znaka do dužine 7, 1.000 nasumičnih ulaza, svi
+bajtovi, UTF-8 i neispravni ulazi. Tekst od 70.000 istih bajtova provjerava da
+brojači nisu ograničeni na raspon 16-bitnog tipa za simbole.

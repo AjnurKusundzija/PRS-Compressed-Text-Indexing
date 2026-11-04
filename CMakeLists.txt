@@ -1,10 +1,17 @@
 cmake_minimum_required(VERSION 3.20)
 project(prs_compressed_text_indexing VERSION 0.1.0 LANGUAGES CXX)
 
-add_library(fm_index src/suffix_array.cpp)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+add_library(fm_index
+    src/suffix_array.cpp
+    src/bwt.cpp
+    src/c_table.cpp
+)
 target_include_directories(fm_index PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(fm_index PUBLIC cxx_std_17)
-set_target_properties(fm_index PROPERTIES CXX_EXTENSIONS OFF)
 
 function(enable_project_warnings target)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
@@ -17,7 +24,16 @@ include(CTest)
 if(BUILD_TESTING)
     add_executable(suffix_array_tests tests/suffix_array_tests.cpp)
     target_link_libraries(suffix_array_tests PRIVATE fm_index)
-    set_target_properties(suffix_array_tests PROPERTIES CXX_EXTENSIONS OFF)
     enable_project_warnings(suffix_array_tests)
     add_test(NAME suffix_array COMMAND suffix_array_tests)
+
+    add_executable(bwt_tests tests/bwt_tests.cpp)
+    target_link_libraries(bwt_tests PRIVATE fm_index)
+    enable_project_warnings(bwt_tests)
+    add_test(NAME bwt COMMAND bwt_tests)
+
+    add_executable(c_table_tests tests/c_table_tests.cpp)
+    target_link_libraries(c_table_tests PRIVATE fm_index)
+    enable_project_warnings(c_table_tests)
+    add_test(NAME c_table COMMAND c_table_tests)
 endif()
