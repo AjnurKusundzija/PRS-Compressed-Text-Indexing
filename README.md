@@ -1,8 +1,8 @@
 # PRS — Compressed Text Indexing
 
 Sekvencijalna implementacija FM-indexa u C++17. Trenutno su implementirani
-Suffix Array, BWT, C tabela i checkpoint rank; backward search i locate slijede nakon
-pregleda ove komponente. Nema vanjskih biblioteka ni paralelizacije u algoritmu.
+Suffix Array, BWT, C tabela, checkpoint rank i backward search; locate slijedi
+nakon pregleda ove komponente. Nema vanjskih biblioteka ni paralelizacije u algoritmu.
 
 ## Struktura
 
@@ -268,3 +268,81 @@ dužine 5, nasumične ulaze, sve bajtove, UTF-8, odsutne simbole, tačne granice
 razmak veći od ulaza, ekstremno velik razmak i neispravne argumente. Posebno se
 provjeravaju poznati `banana` upiti, preuzimanje/kopiranje BWT-a i brojači iznad
 65.535 na velikom ponovljenom tekstu.
+
+## Backward search
+
+```cpp
+#include "fm_index/backward_search.hpp"
+#include "fm_index/suffix_array.hpp"
+#include <utility>
+
+const auto sa = fm_index::build_suffix_array("BANANA");
+auto bwt = fm_index::build_bwt("BANANA", sa);
+const auto c = fm_index::build_c_table(bwt);
+const fm_index::CheckpointRank occ(std::move(bwt));
+
+const auto matches = fm_index::backward_search("ANA", c, occ);
+// matches.begin == 2, matches.end == 4, matches.size() == 2
+// [2,4) je raspon redova u SA, ne raspon pozicija u originalnom tekstu.
+```
+
+`SearchInterval` je jednostavna struktura s granicama `begin` i `end`, te
+funkcijama `size()` i `empty()`. Uspješna pretraga vraća poluotvoreni raspon
+redova Suffix Array-a čiji sufiksi počinju obrascem. Broj pojavljivanja je
+`end - begin`. Preklapanja su uključena jer svaki odgovarajući početak ima
+vlastiti red u SA. Nepostojeći obrazac uvijek vraća `{0,0}`. Ne radi se o
+pozicijama u izvornom tekstu: za njih će naredna locate komponenta koristiti SA.
+
+Prema dogovoru, prazan obrazac `""` se odbija sa `std::invalid_argument`;
+ne predstavlja pretragu svih granica teksta. Obrazac `" "` je validan i traži
+jedan razmak. Neprazan obrazac u praznom tekstu nema pojavljivanja. Obrazac duži
+od originalnog teksta odmah daje prazan rezultat. Bajtovi obrasca kodiraju se
+kao `bajt + 1`; NUL i pravi `$` su obični ulazni bajtovi, bez mogućnosti
+pretrage našeg posebnog završnog simbola. UTF-8 se traži tačno po bajtovima,
+bez normalizacije i zanemarivanja velikih slova.
+
+Krećemo od intervala `[l,r) = [0,n)` koji obuhvata sve SA redove. Obrazac se
+obrađuje od posljednjeg prema prvom bajtu. Za kodirani simbol `s`:
+
+```text
+new_l = C[s] + rank(s, l)
+new_r = C[s] + rank(s, r)
+```
+
+Obje nove granice računaju se iz starog intervala. C određuje početak grupe
+simbola `s` u sortiranoj prvoj koloni. Rank određuje koliko pojavljivanja `s`
+u BWT-u dolazi prije svake granice. Tako izdvajamo redove koji odgovaraju
+obrađenom dijelu obrasca proširenom simbolom `s` s lijeve strane. Ako se granice
+izjednače, nema odgovarajućih sufiksa i pretraga odmah završava.
+
+Za `BANANA`, BWT je `ANNB$AA`, `C[A]=1`, `C[N]=5`, a obrazac `ANA` daje:
+
+| Novi simbol s lijeve strane | Obrađeni dio obrasca | SA interval |
+|---|---|---|
+| početak | prazan | `[0,7)` |
+| `A` | `A` | `[1,4)` |
+| `N` | `NA` | `[5,7)` |
+| `A` | `ANA` | `[2,4)` |
+
+Konačan interval pokriva `SA[2]=3` i `SA[3]=1`, odnosno dva pojavljivanja.
+Pomjeranje granica kroz korake ne znači da pomjeramo prozor kroz originalni
+tekst; granice pripadaju sortiranom SA redoslijedu za sve duži dio obrasca.
+
+Funkcija prima C tabelu i rank po konstantnoj referenci, a obrazac kao
+`string_view`. Nema alokacija ni kopiranja ulaza tokom uspješne pretrage.
+Izvorni tekst i SA nisu potrebni za pretragu/brojanje. Pozivalac mora dati
+C tabelu i rank napravljene za isti validan BWT; to se ne provjerava ponovo
+pri svakom upitu. Povezivanje i vlasništvo kompletnog indeksa slijedi u kasnijoj
+komponenti. Postojeće strukture mogu se koristiti za više obrazaca bez obnove.
+
+Za obrazac dužine `m` izvršavaju se najviše `2*m` rank upita. S checkpoint
+razmakom `B` to je O(m*B) vremena u najgorem slučaju, uz O(1) dodatnog prostora.
+Kod fiksnog B=256 rad po upitu ograničen je razmakom, umjesto dužinom cijelog
+teksta. Nisu rađena mjerenja ubrzanja; ovo su granice algoritamskog rada.
+
+Testovi porede broj i tačan skup SA sufiksa s nezavisnom direktnom pretragom
+originalnog teksta. Provjeravaju se svi tekstovi nad `a,b` do dužine 6 i svi
+neprazni obrasci nad istim alfabetom do dužine 4, uz odsutne i preduge obrasce.
+Tu su i poznati primjeri, preklapanja, više pretraga nad istim indeksom,
+nasumični binarni ulazi, svi bajtovi, NUL, literalni `$`, razmaci, UTF-8 i
+odbijanje praznog obrasca. Isti upiti provjeravaju se pri razmacima 1, 3 i 256.

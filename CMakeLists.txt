@@ -10,6 +10,7 @@ add_library(fm_index
     src/bwt.cpp
     src/c_table.cpp
     src/checkpoint_rank.cpp
+    src/backward_search.cpp
 )
 target_include_directories(fm_index PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(fm_index PUBLIC cxx_std_17)
@@ -42,4 +43,9 @@ if(BUILD_TESTING)
     target_link_libraries(checkpoint_rank_tests PRIVATE fm_index)
     enable_project_warnings(checkpoint_rank_tests)
     add_test(NAME checkpoint_rank COMMAND checkpoint_rank_tests)
+
+    add_executable(backward_search_tests tests/backward_search_tests.cpp)
+    target_link_libraries(backward_search_tests PRIVATE fm_index)
+    enable_project_warnings(backward_search_tests)
+    add_test(NAME backward_search COMMAND backward_search_tests)
 endif()
