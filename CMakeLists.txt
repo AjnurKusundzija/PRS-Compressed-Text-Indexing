@@ -1,0 +1,23 @@
+cmake_minimum_required(VERSION 3.20)
+project(prs_compressed_text_indexing VERSION 0.1.0 LANGUAGES CXX)
+
+add_library(fm_index src/suffix_array.cpp)
+target_include_directories(fm_index PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_compile_features(fm_index PUBLIC cxx_std_17)
+set_target_properties(fm_index PROPERTIES CXX_EXTENSIONS OFF)
+
+function(enable_project_warnings target)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+    endif()
+endfunction()
+enable_project_warnings(fm_index)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(suffix_array_tests tests/suffix_array_tests.cpp)
+    target_link_libraries(suffix_array_tests PRIVATE fm_index)
+    set_target_properties(suffix_array_tests PROPERTIES CXX_EXTENSIONS OFF)
+    enable_project_warnings(suffix_array_tests)
+    add_test(NAME suffix_array COMMAND suffix_array_tests)
+endif()
