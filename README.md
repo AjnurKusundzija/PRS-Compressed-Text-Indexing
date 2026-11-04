@@ -1,8 +1,9 @@
 # PRS — Compressed Text Indexing
 
 Sekvencijalna implementacija FM-indexa u C++17. Trenutno su implementirani
-Suffix Array, BWT, C tabela, checkpoint rank i backward search; locate slijedi
-nakon pregleda ove komponente. Nema vanjskih biblioteka ni paralelizacije u algoritmu.
+Suffix Array, BWT, C tabela, checkpoint rank, backward search i locate.
+Komponente su povezane klasom `FMIndex`; slijedi konzolna aplikacija.
+Nema vanjskih biblioteka ni paralelizacije u algoritmu.
 
 ## Struktura
 
@@ -12,10 +13,29 @@ nakon pregleda ove komponente. Nema vanjskih biblioteka ni paralelizacije u algo
 - `docs/`: postojeća literatura.
 
 Buduća konzolna aplikacija pozivat će biblioteku. Učitavanje dokumenata neće biti
-dio indeksnih algoritama. Plan je iz SA konstruisati BWT, zatim C tabelu i rank
-strukturu te dodati backward search i locate. Konačan izbor rank strukture i
-zadržavanja ili uzorkovanja SA razmotrit ćemo u odgovarajućoj fazi zbog odnosa
-memorije i brzine upita.
+dio indeksnih algoritama. Iz SA konstruišemo BWT, zatim C tabelu i checkpoint
+rank strukturu; backward search daje SA interval, a locate iz njega vraća
+pozicije. Trenutno zadržavamo puni SA. Uzorkovanje SA i druge rank strukture
+ostaju moguće kasnije optimizacije zbog odnosa memorije i brzine upita.
+
+## Korištenje biblioteke
+
+```cpp
+#include "fm_index/fm_index.hpp"
+
+const fm_index::FMIndex index("BANANA");
+const auto count = index.count("ANA");       // 2
+const auto positions = index.locate("ANA");  // {1, 3}
+const auto missing = index.locate("XYZ");    // {}
+const auto other = index.count("NA");        // 2, bez ponovne izgradnje
+```
+
+Indeks se gradi jednom za tekst, a podržava više nepraznih obrazaca. Prazan
+obrazac `""` izaziva `std::invalid_argument`; razmak `" "` je validan obrazac.
+Rezultati su sortirane nulte bajtne pozicije, uključujući preklapanja. UTF-8
+se pretražuje tačno po bajtovima, bez jezičke normalizacije. Izvorni tekst
+nije potreban nakon konstrukcije. Opcioni drugi argument konstruktora bira
+razmak checkpointa, npr. `FMIndex index("BANANA", 3)`; podrazumijevano je 256.
 
 ## Kompajliranje i provjera
 
@@ -184,7 +204,7 @@ brojači nisu ograničeni na raspon 16-bitnog tipa za simbole.
 
 `rank(s, end)` broji kodirani simbol `s` u BWT prefiksu `[0, end)`: početak je
 uključen, kraj nije. `end=0` označava prazan prefiks, a `end=size()` cijeli BWT.
-Ova konvencija će se koristiti i u budućoj backward search implementaciji.
+Ovu konvenciju koristi i backward search implementacija.
 
 ```cpp
 #include "fm_index/checkpoint_rank.hpp"
@@ -291,7 +311,7 @@ funkcijama `size()` i `empty()`. Uspješna pretraga vraća poluotvoreni raspon
 redova Suffix Array-a čiji sufiksi počinju obrascem. Broj pojavljivanja je
 `end - begin`. Preklapanja su uključena jer svaki odgovarajući početak ima
 vlastiti red u SA. Nepostojeći obrazac uvijek vraća `{0,0}`. Ne radi se o
-pozicijama u izvornom tekstu: za njih će naredna locate komponenta koristiti SA.
+pozicijama u izvornom tekstu: za njih locate komponenta koristi SA.
 
 Prema dogovoru, prazan obrazac `""` se odbija sa `std::invalid_argument`;
 ne predstavlja pretragu svih granica teksta. Obrazac `" "` je validan i traži
@@ -332,8 +352,8 @@ Funkcija prima C tabelu i rank po konstantnoj referenci, a obrazac kao
 `string_view`. Nema alokacija ni kopiranja ulaza tokom uspješne pretrage.
 Izvorni tekst i SA nisu potrebni za pretragu/brojanje. Pozivalac mora dati
 C tabelu i rank napravljene za isti validan BWT; to se ne provjerava ponovo
-pri svakom upitu. Povezivanje i vlasništvo kompletnog indeksa slijedi u kasnijoj
-komponenti. Postojeće strukture mogu se koristiti za više obrazaca bez obnove.
+pri svakom upitu. `FMIndex` povezuje vlasništvo i izgradnju ovih struktura za
+isti tekst. Postojeće strukture mogu se koristiti za više obrazaca bez obnove.
 
 Za obrazac dužine `m` izvršavaju se najviše `2*m` rank upita. S checkpoint
 razmakom `B` to je O(m*B) vremena u najgorem slučaju, uz O(1) dodatnog prostora.
@@ -346,3 +366,101 @@ neprazni obrasci nad istim alfabetom do dužine 4, uz odsutne i preduge obrasce.
 Tu su i poznati primjeri, preklapanja, više pretraga nad istim indeksom,
 nasumični binarni ulazi, svi bajtovi, NUL, literalni `$`, razmaci, UTF-8 i
 odbijanje praznog obrasca. Isti upiti provjeravaju se pri razmacima 1, 3 i 256.
+
+## Locate s punim Suffix Array-em
+
+```cpp
+#include "fm_index/locate.hpp"
+
+// sa, c i occ napravljeni su za isti tekst "BANANA" kao u prethodnom primjeru.
+const auto matches = fm_index::backward_search("ANA", c, occ);
+const auto positions = fm_index::locate(sa, matches);
+// positions == {1, 3}
+```
+
+Backward search daje poluotvoreni interval redova u SA, ne pozicije u tekstu.
+Locate čita vrijednosti SA u tom intervalu i vraća ih sortirane uzlazno, kao
+nulte bajtne pozicije početaka pojavljivanja. Za `BANANA` i `ANA` interval je
+`[2,4)`, pa čitamo `SA[2]=3` i `SA[3]=1`. Sortiran rezultat je `[1,3]`.
+Za `MUJOIFATA` i `ATA` rezultat je `[6]`. Preklapanja ostaju uključena:
+`AAAAA` i `AAA` daju `[0,1,2]`. Prazan interval daje prazan vektor, a broj
+vraćenih pozicija jednak je veličini intervala iz pretrage.
+
+Funkcija prima SA po konstantnoj referenci i interval kao mali par granica.
+Rezultat rezerviše prostor jednom, kopira samo odabrane pozicije i sortira njih;
+originalni SA se ne mijenja. Čitanje odabranog dijela SA je sekvencijalno, a
+sortiranje se odvija u kontinualnom izlaznom vektoru. Izvorni tekst, BWT, C i
+rank nisu potrebni tokom same locate operacije.
+
+Za `k` pojavljivanja, kopiranje traje O(k), sortiranje O(k log k), a izlazni
+prostor je O(k). Nisu rađena mjerenja ubrzanja. Cijena ovog jednostavnog pristupa
+je zadržavanje cijelog SA: približno `8*n` bajtova na našoj 64-bitnoj platformi,
+gdje je n dužina teksta sa završnim simbolom. Nije uvedeno uzorkovanje SA niti
+rekonstrukcija pozicija preko LF koraka; to bi smanjilo memoriju uz dodatni rad
+pri lociranju i ostaje zasebna moguća optimizacija.
+
+Pozivalac mora dati ispravan sentinel-inclusive SA i interval dobijen za isti
+indeks. Provjeravaju se redoslijed/granice intervala i odabrane SA vrijednosti;
+ne provjerava se ponovo cijeli SA. Prazan SA, obrnuti interval, odabrana završna
+pozicija ili nevalidna odabrana vrijednost izazivaju `std::invalid_argument`.
+Kraj intervala iza SA izaziva `std::out_of_range`. Sentinel nije obična tekstna
+pozicija i ne može biti rezultat nepraznog obrasca. Za prazan tekst validni SA
+je `{0}`, a backward search nepraznog obrasca vraća prazan interval. Prazan
+obrazac se, kao i ranije, odbija u backward search funkciji.
+
+Testovi porede gotove sortirane pozicije s direktnom pretragom teksta. Uključeni
+su poznati primjeri, preklapanja, početak i kraj teksta, prazni rezultati, svi
+tekstovi nad `a,b` do dužine 6 i neprazni obrasci do dužine 4, nasumični binarni
+ulazi, svi bajtovi, UTF-8 i više upita nad istim indeksom. Provjeravaju se i
+neispravni intervali, sentinel, nevalidne odabrane SA vrijednosti, veliki broj
+pojavljivanja te očuvanje originalnog SA nakon poziva.
+
+## Objedinjeni FMIndex
+
+`FMIndex` posjeduje puni SA, C tabelu i `CheckpointRank` (koji posjeduje BWT i
+kontrolne tačke). Članovi su privatni: pozivalac biblioteke ne sastavlja ih
+ručno i ne može slučajno upariti strukture različitih tekstova. Ni izvorni tekst
+ni pogled na njega ne zadržavaju se nakon konstrukcije. Nema konzolnog
+ulaza/izlaza, učitavanja dokumenata ili paralelizacije u klasi.
+
+Konstruktor prvo provjerava pozitivan razmak, pa gradi SA. Nakon toga pravi
+jedan lokalni BWT, iz njega C tabelu i premješta BWT bafer u rank strukturu.
+Interna pomoćna funkcija vraća `CheckpointRank` direktno u odgovarajući član
+uz C++17 garantovanu eliminaciju kopiranja tog povratnog objekta. C tabela je
+već inicijalizovana prije rank člana: C++ konstruiše članove redom njihove
+deklaracije u klasi. Radni nizovi SA konstrukcije oslobađaju se prije izgradnje
+BWT-a; ne ostaju dio objekta. Ako konstrukcija baci izuzetak, već konstruisani
+članovi automatski oslobađaju resurse.
+
+`count(pattern)` poziva backward search i vraća samo veličinu intervala, bez
+alokacije izlaznih pozicija. `locate(pattern)` izvršava backward search pa
+poziva postojeću locate funkciju. Obje metode su `const`: ne mijenjaju indeks.
+Poziv i `count` i `locate` za isti obrazac trenutno izvršava dvije pretrage;
+za dobijanje i liste i broja dovoljan je `locate`, pa `positions.size()`.
+`size()` vraća dužinu originalnog teksta bez završnog simbola, a
+`checkpoint_spacing()` konfigurirani razmak. Kopiranje objekta kopira i njegove
+vektore; za ponovnu upotrebu istog indeksa proslijediti konstantnu referencu.
+
+Prazan tekst je validan: ima sentinel-inclusive SA/BWT, `size()==0`, a svaki
+neprazan obrazac daje count 0 i praznu listu. Prazan obrazac se odbija i za prazan
+tekst. Razmak 0 se odbija prije skupe SA konstrukcije. Ostale greške veličine i
+alokacije prenose se iz komponenti. Direktni niži interfejsi ostaju dostupni za
+učenje i pojedinačne provjere; `FMIndex` je jednostavan interfejs za aplikaciju.
+
+Konstrukcijski trošak ostaje zbir postojećih komponenti: SA O(n log n), BWT i
+C O(n + 257), rank O(n + 257 + q*sigma), gdje n uključuje završni simbol,
+q=floor(n/B)+1 i sigma predstavlja broj prisutnih simbola. Count traje O(m*B),
+a locate O(m*B + k log k), za m bajtova obrasca i k pojavljivanja. Nijedan upit
+ne rekonstruiše indeks. Stabilni podatkovni prostor na našoj platformi je
+približno `8*n + 2*n + 8*q*sigma` bajtova, uz dvije fiksne tabele od po 257
+`size_t` elemenata (C i mapa kolona), metapodatke i alokatorske troškove.
+Konstrukcijski vrh memorije dodatno zavisi od radnih nizova opisane SA
+konstrukcije. Puni SA i checkpoint brojači još nisu potpuno kompresovana
+reprezentacija. Nisu rađena mjerenja performansi.
+
+Integracijski testovi koriste javni `FMIndex` interfejs za ponovljene upite,
+poznate rezultate, prazne i binarne tekstove, UTF-8, sve bajtove i velike
+ponovljene ulaze. Count i locate porede se s direktnom pretragom pri razmacima
+1, 3 i 256. Posebno se provjerava nezavisnost dva indeksa i ispravnost nakon
+uništavanja/izmjene ulaznog stringa, konstrukcije iz privremenog stringa ili
+izdvojenog string_view-a, te odbijanje praznih obrazaca i razmaka 0.
