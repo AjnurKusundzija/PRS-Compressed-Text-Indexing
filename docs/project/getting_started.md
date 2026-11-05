@@ -164,6 +164,16 @@ Ako ste izgradili i Release, provjerite ga s `ctest --preset release`.
 Testovi provjeravaju komponente, javni `FMIndex` i stvarni konzolni program.
 Provjere ostaju aktivne i u Release varijanti.
 
+Za mjerenje performansi koristite Release izvršni program:
+
+```powershell
+.\build\release\fm_index_benchmark.exe
+```
+
+Pokrenite `.\build\release\fm_index_benchmark.exe --help` za opcije veličine
+ulaza, broja zagrijavanja i ponavljanja. Benchmark je zaseban od interaktivnog
+`fm_index_cli.exe`, pa mjerenje ne mijenja njegov način rada.
+
 ## Šta ide u Git?
 
 Izvorni kod, testovi, dokumentacija, `CMakeLists.txt`, `CMakePresets.json` i

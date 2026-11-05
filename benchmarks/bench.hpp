@@ -1,0 +1,81 @@
+#pragma once
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+namespace benchmark {
+
+struct Config {
+    std::size_t min_text_size = 1U << 10;
+    std::size_t max_text_size = 1U << 18;
+    std::size_t pattern_size = 32;
+    std::size_t checkpoint_spacing = 256;
+    std::size_t queries_per_run = 1'000;
+    int warmups = 1;
+    int repeats = 7;
+};
+
+struct Sample {
+    double median_seconds = 0.0;
+    double minimum_seconds = 0.0;
+    std::vector<double> runs_seconds;
+};
+
+struct MemorySnapshot {
+    std::size_t live_bytes = 0;
+    std::size_t peak_bytes = 0;
+};
+
+// Heap tracking is process-wide. reset_memory_peak() does not change the live
+// byte count; it starts a new peak interval at the current live allocation.
+MemorySnapshot memory_snapshot() noexcept;
+void reset_memory_peak() noexcept;
+
+// Makes a benchmark result externally observable so an optimizing compiler
+// cannot remove the measured call merely because its result is otherwise dead.
+void consume(std::uint64_t value) noexcept;
+
+template <class Run, class Observe>
+Sample measure(const Config& config, Run run, Observe observe) {
+    using Clock = std::chrono::steady_clock;
+    static_assert(Clock::is_steady, "Benchmark clock must be monotonic");
+
+    if (config.repeats <= 0 || config.warmups < 0) {
+        throw std::invalid_argument("Invalid benchmark repeat/warmup count");
+    }
+
+    for (int i = 0; i < config.warmups; ++i) {
+        run();
+        consume(static_cast<std::uint64_t>(observe()));
+    }
+
+    std::vector<double> seconds;
+    seconds.reserve(static_cast<std::size_t>(config.repeats));
+    for (int i = 0; i < config.repeats; ++i) {
+        std::atomic_signal_fence(std::memory_order_seq_cst);
+        const auto start = Clock::now();
+        run();
+        const auto end = Clock::now();
+        std::atomic_signal_fence(std::memory_order_seq_cst);
+
+        // Observation and any cleanup it performs are deliberately untimed.
+        consume(static_cast<std::uint64_t>(observe()));
+        seconds.push_back(std::chrono::duration<double>(end - start).count());
+    }
+
+    auto sorted = seconds;
+    std::sort(sorted.begin(), sorted.end());
+    const std::size_t middle = sorted.size() / 2;
+    const double median = sorted.size() % 2 != 0
+        ? sorted[middle]
+        : (sorted[middle - 1] + sorted[middle]) / 2.0;
+    return {median, sorted.front(), std::move(seconds)};
+}
+
+} // namespace benchmark

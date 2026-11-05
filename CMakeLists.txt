@@ -28,6 +28,23 @@ add_executable(fm_index_cli app/main.cpp)
 target_link_libraries(fm_index_cli PRIVATE fm_index)
 enable_project_warnings(fm_index_cli)
 
+# Performance measurements are kept in a separate executable so benchmarking
+# does not change the interactive application or the sequential algorithm.
+add_executable(fm_index_benchmark
+    benchmarks/bench.cpp
+    benchmarks/benchmark_runner.cpp
+    benchmarks/main.cpp
+)
+target_include_directories(fm_index_benchmark PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks")
+target_link_libraries(fm_index_benchmark PRIVATE fm_index)
+# MinGW's shared libstdc++ may allocate inside the DLL and deallocate in the
+# executable. A static C++ runtime keeps the benchmark's allocation tracker on
+# both sides of every C++ allocation without changing the fm_index library.
+if(MINGW)
+    target_link_options(fm_index_benchmark PRIVATE -static-libgcc -static-libstdc++)
+endif()
+enable_project_warnings(fm_index_benchmark)
+
 include(CTest)
 if(BUILD_TESTING)
     add_executable(suffix_array_tests tests/suffix_array_tests.cpp)

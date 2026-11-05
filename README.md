@@ -40,5 +40,26 @@ prijedlozi za nastavak nalaze se u [pregledu implementacije](docs/project/implem
 Indeks radi nad bajtovima: pozicije su nulte bajtne pozicije, a UTF-8 se
 pretražuje bez normalizacije i zanemarivanja velikih slova. Prazan obrazac
 se odbija. Konzola trenutno prima jedan red teksta i jedan red po obrascu.
-Zadržava se puni SA; potpuno kompresovana reprezentacija i mjerenja
-performansi ostaju za naredne korake. Nema OpenMP-a, CUDA-e niti drugih niti.
+Zadržava se puni SA; potpuno kompresovana reprezentacija ostaje za naredne
+korake. Mjerenja su dostupna kroz poseban `fm_index_benchmark` program. Nema
+OpenMP-a, CUDA-e niti drugih niti.
+
+## Mjerenje vremenske i memorijske složenosti
+
+Benchmark je odvojen od postojeće konzolne aplikacije i serijske implementacije.
+Za realne rezultate izgradite i pokrenite **Release** varijantu:
+
+```powershell
+$env:Path = "C:\msys64\ucrt64\bin;" + $env:Path
+cmake --preset release
+cmake --build --preset release
+.\build\release\fm_index_benchmark.exe
+```
+
+Program koristi `std::chrono::steady_clock`, jedno zagrijavanje i sedam
+ponavljanja, a ispisuje median i minimum za izgradnju indeksa, `count()` i
+`locate()`. Rezultat svake operacije se koristi da je optimizator ne ukloni.
+Za svaku veličinu teksta ispisuju se i vršna memorija izgradnje, memorija koju
+izgrađeni indeks zadržava te dodatne alokacije upita. To su stvarne C++ heap
+alokacije; stack, statička memorija i interni overhead sistemskog alokatora nisu
+uključeni. Opcija `--help` prikazuje podešavanje raspona i broja ponavljanja.
