@@ -1,3 +1,32 @@
 /build/
+/out/
+/cmake-build-*/
+
+# Generated CMake/Ninja files if configured in the repository root.
+/CMakeFiles/
+/CMakeCache.txt
+/cmake_install.cmake
+/CTestTestfile.cmake
+/Testing/
+/build.ninja
+/rules.ninja
+/.ninja_deps
+/.ninja_log
+/compile_commands.json
+
+# Compiled artifacts, including accidental active-file builds outside build/.
+*.exe
+*.dll
+*.o
+*.obj
+*.a
+*.lib
+*.pdb
+*.ilk
+
+# Local settings/caches. Shared .vscode launch/build settings remain tracked.
 /CMakeUserPresets.json
+/.vs/
+/.vscode/ipch/
+/.vscode/.browse.VC.db*
 AGENTS.md
