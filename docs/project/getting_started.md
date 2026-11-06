@@ -189,3 +189,16 @@ potreban za kompajliranje ili pokretanje programa.
 Zvanična dokumentacija: [MSYS2 priprema](https://www.msys2.org/),
 [GCC u VS Code-u](https://code.visualstudio.com/docs/cpp/config-mingw),
 [CMake preseti](https://cmake.org/cmake/help/latest/manual/cmake-presets.7.html).
+
+## Osnovni i detaljni benchmark
+
+Za objedinjeni izvještaj koristite `.\benchmark.ps1`. Ta jedna komanda
+priprema Release build i prvo prikazuje ukupna mjerenja FM-indexa, a zatim
+svaku komponentu s vremenom i memorijom. Brza proba:
+`.\benchmark.ps1 --min 1024 --max 4096 --pattern 4`.
+
+Osnovni ispis fokusiran je na cijeli FM-index. Za komponente dodajte `--detailed`.
+Podrazumijevani vremenski prolaz koristi 1-16 MiB, 2 zagrijavanja i 10 mjerenja;
+za brzu provjeru dodajte `--min 1024 --max 4096 --pattern 4`.
+Stvarni korpus se zadaje opcijom `--text-file "C:\podaci\korpus.txt"`.
+Pogledajte [metodologiju i znacenje kolona](benchmarking.md).

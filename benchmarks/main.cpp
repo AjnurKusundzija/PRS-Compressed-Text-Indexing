@@ -70,16 +70,20 @@ double parse_positive_double(const char* option, const char* value) {
 void print_help(const char* program) {
     std::cout
         << "Usage: " << program << " [options]\n"
-        << "  --min N          Smallest text in bytes (default 1024)\n"
-        << "  --max N          Largest text in bytes (default 262144)\n"
+        << "  --min N          Smallest text in bytes (default 1048576)\n"
+        << "  --max N          Largest text in bytes (default 16777216)\n"
         << "  --patterns LIST  Comma-separated pattern lengths (default 4,16,32,128)\n"
         << "  --pattern N      One pattern length (backward-compatible alias)\n"
         << "  --data KIND      random, natural, repetitive or all (default all)\n"
         << "  --checkpoint N   Rank checkpoint spacing (default 256)\n"
         << "  --queries N      Lower bound per timed batch (default 0 = automatic)\n"
         << "  --min-batch-ms N Minimum timed query-batch duration (default 10)\n"
-        << "  --warmups N      Untimed warmup runs (default 1)\n"
-        << "  --repeats N      Timed runs used for median (default 7)\n"
+        << "  --warmups N      Untimed warmup runs (default 2)\n"
+        << "  --repeats N      Timed runs used for median (default 10)\n"
+        << "  --detailed       Measure components and print diagnostic tables\n"
+        << "  --text-file PATH Benchmark file prefixes instead of generated datasets\n"
+        << "                    File must contain at least --max bytes; never repeated.\n"
+        << "  --report-tsv PATH Save detailed measurements for the combined report\n"
         << "  --help            Show this message\n";
 }
 
@@ -93,6 +97,10 @@ int main(int argc, char* argv[]) {
             if (option == "--help") {
                 print_help(argv[0]);
                 return 0;
+            }
+            if (option == "--detailed") {
+                config.detailed = true;
+                continue;
             }
             if (i + 1 >= argc) {
                 throw std::invalid_argument("Missing value for " + option);
@@ -108,6 +116,11 @@ int main(int argc, char* argv[]) {
                 config.pattern_sizes = parse_sizes(argv[i - 1], value);
             } else if (option == "--data") {
                 config.data_kind = value;
+            } else if (option == "--text-file") {
+                config.text_file = value;
+            } else if (option == "--report-tsv") {
+                config.report_tsv = value;
+                config.detailed = true;
             } else if (option == "--checkpoint") {
                 config.checkpoint_spacing = parse_size(argv[i - 1], value);
             } else if (option == "--queries") {

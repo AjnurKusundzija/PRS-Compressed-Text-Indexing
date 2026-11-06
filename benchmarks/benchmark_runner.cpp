@@ -14,6 +14,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <iomanip>
+#include <fstream>
+#include <iterator>
 #include <iostream>
 #include <limits>
 #include <optional>
@@ -81,6 +83,16 @@ std::string repeat_to_size(std::string_view seed, std::size_t size) {
 }
 
 std::vector<Dataset> make_datasets(const Config& config, std::size_t size) {
+    if (!config.text_file.empty()) {
+        std::ifstream input(config.text_file, std::ios::binary);
+        if (!input) throw std::invalid_argument("Cannot open text file: " + config.text_file);
+        std::string text(size, '\0');
+        input.read(text.data(), static_cast<std::streamsize>(size));
+        if (input.gcount() != static_cast<std::streamsize>(size)) {
+            throw std::invalid_argument("Text file is shorter than requested size");
+        }
+        return {{"file", std::move(text)}};
+    }
     static constexpr std::string_view natural_seed =
         "The FM index combines the Burrows Wheeler transform with rank queries. "
         "It supports compact full text search while preserving exact byte matches. "
@@ -139,12 +151,30 @@ QuerySet make_query_set(std::string_view text, std::size_t pattern_size) {
         }
     }
 
-    // All generated texts are ASCII, so these patterns are guaranteed absent.
-    for (unsigned int variant = 0; variant < 2; ++variant) {
-        std::string missing(pattern_size, static_cast<char>(0xff));
-        if (pattern_size > 1) missing[1] = static_cast<char>(variant);
-        else missing[0] = static_cast<char>(0xfeU - variant);
-        result.queries.push_back({std::move(missing), 0, {}});
+    // Prefer absent patterns made from the actual alphabet. Mutating the first
+    // byte leaves a long existing suffix for backward search to process.
+    std::set<char> alphabet(text.begin(), text.end());
+    std::size_t absent = 0;
+    for (std::size_t attempt = 0; attempt < 256 && absent < 2; ++attempt) {
+        const std::size_t start = attempt % available;
+        std::string missing(text.substr(start, pattern_size));
+        auto symbol = alphabet.begin();
+        std::advance(symbol, static_cast<std::ptrdiff_t>(attempt % alphabet.size()));
+        missing[0] = *symbol;
+        if (seen.insert(missing).second && text.find(missing) == std::string_view::npos) {
+            result.queries.push_back({std::move(missing), 0, {}});
+            ++absent;
+        }
+    }
+    // Also include an early-rejection case when the alphabet has a missing byte.
+    // Validate against the input: file corpora may contain any of the 256 bytes.
+    for (unsigned int byte = 0; byte < 256; ++byte) {
+        const char symbol = static_cast<char>(byte);
+        if (alphabet.count(symbol) == 0) {
+            std::string missing(pattern_size, symbol);
+            result.queries.push_back({std::move(missing), 0, {}});
+            break;
+        }
     }
     return result;
 }
@@ -165,6 +195,23 @@ std::vector<QuerySet> make_query_sets(
     }
     return sets;
 }
+
+#ifndef BENCHMARK_MEMORY_MODE
+std::vector<QuerySet> make_public_query_sets(const Config& config, std::string_view text,
+                                              const fm_index::FMIndex& index) {
+    std::vector<QuerySet> sets;
+    for (std::size_t length : config.pattern_sizes) {
+        QuerySet set = make_query_set(text, length);
+        for (const Query& query : set.queries) {
+            if (index.count(query.pattern) != query.matches) {
+                throw std::logic_error("Benchmark query has an inconsistent match count");
+            }
+        }
+        if (!set.queries.empty()) sets.push_back(std::move(set));
+    }
+    return sets;
+}
+#endif
 
 std::vector<QueryGroup> make_query_groups(const QuerySet& set) {
     std::vector<QueryGroup> groups{
@@ -436,7 +483,7 @@ void run_time_for_dataset(const Config& config, const Dataset& dataset,
 void print_time_comparison_summary(const std::vector<TimeSummaryRow>& summary) {
     std::cout << "\n\nFINAL COMPARISON SUMMARY BY INPUT CLASS\n"
               << "Use rows with identical text/pattern/hit-class fields when calculating speedup.\n";
-    for (std::string_view dataset : {"random", "natural", "repetitive"}) {
+    for (std::string_view dataset : {"random", "natural", "repetitive", "file"}) {
         const bool present = std::any_of(summary.begin(), summary.end(), [&](const auto& row) {
             return row.dataset == dataset;
         });
@@ -486,6 +533,50 @@ void print_time_comparison_summary(const std::vector<TimeSummaryRow>& summary) {
     }
 }
 
+void run_compact_time(const Config& config, const Dataset& dataset) {
+    print_dataset_title(dataset, 108);
+    std::optional<fm_index::FMIndex> index;
+    const Sample build = measure(config,
+        [&] { index.emplace(dataset.text, config.checkpoint_spacing); },
+        [&] { const auto size = index->size(); index.reset(); return size; });
+    std::cout << "FM-index construction [ms]: median=" << std::fixed << std::setprecision(3)
+              << build.median_seconds * 1e3 << " min=" << build.minimum_seconds * 1e3
+              << " max=" << maximum_seconds(build) * 1e3 << '\n';
+    index.emplace(dataset.text, config.checkpoint_spacing);
+    const auto sets = make_public_query_sets(config, dataset.text, *index);
+    if (sets.empty()) {
+        std::cout << "No query rows: all requested patterns are longer than this text.\n";
+        return;
+    }
+    std::cout << "Query times [us/query]: median (min/max); batch sizes are count/locate.\n"
+              << std::left << std::setw(10) << "Pattern B" << std::setw(15) << "Hit class"
+              << std::setw(12) << "Hits/query" << std::setw(10) << "Distinct"
+              << "count median (min/max) | locate median (min/max) | batches\n";
+    for (const auto& set : sets) {
+        for (const auto& group : make_query_groups(set)) {
+            const auto count = measure_query_batch(config, group.queries.size(), [&](std::size_t i) {
+                return index->count(group.queries[i % group.queries.size()]->pattern);
+            });
+            const auto locate = measure_query_batch(config, group.queries.size(), [&](std::size_t i) {
+                return index->locate(group.queries[i % group.queries.size()]->pattern).size();
+            });
+            const auto print_time = [](const TimedBatch& batch) {
+                const double scale = 1e6 / static_cast<double>(batch.queries_per_run);
+                std::cout << batch.sample.median_seconds * scale << " ("
+                          << batch.sample.minimum_seconds * scale << "/"
+                          << maximum_seconds(batch.sample) * scale << ")";
+            };
+            std::cout << std::left << std::setw(10) << group.pattern_size
+                      << std::setw(15) << group.name << std::setw(12) << matches_per_query(group)
+                      << std::setw(10) << group.queries.size();
+            print_time(count);
+            std::cout << " | ";
+            print_time(locate);
+            std::cout << " | " << count.queries_per_run << "/" << locate.queries_per_run << '\n';
+        }
+    }
+}
+
 void run_time(const Config& config) {
     std::cout << "Sequential FM-index benchmark: measured execution time\n"
               << "Allocator: standard (heap tracking disabled); clock: steady_clock; warmups="
@@ -499,12 +590,27 @@ void run_time(const Config& config) {
     std::vector<TimeSummaryRow> summary;
     for (std::size_t size = config.min_text_size;;) {
         const auto datasets = make_datasets(config, size);
-        for (const Dataset& dataset : datasets) run_time_for_dataset(config, dataset, summary);
+        for (const Dataset& dataset : datasets) {
+            if (config.detailed) run_time_for_dataset(config, dataset, summary);
+            else run_compact_time(config, dataset);
+        }
         if (size >= config.max_text_size) break;
         size = size > std::numeric_limits<std::size_t>::max() / 2
             ? config.max_text_size : std::min(config.max_text_size, size * 2);
     }
-    print_time_comparison_summary(summary);
+    if (!config.report_tsv.empty()) {
+        std::ofstream report(config.report_tsv);
+        report.exceptions(std::ios::failbit | std::ios::badbit);
+        report << "Dataset\tTextBytes\tOperation\tPatternBytes\tHitClass\tHits\tDistinct\tBatch\tUnit\tMedian\tMinimum\tMaximum\n";
+        report << std::setprecision(12);
+        for (const auto& row : summary) {
+            report << row.dataset << '\t' << row.text_size << '\t' << row.operation << '\t'
+                   << row.pattern_size << '\t' << row.hit_class << '\t' << row.matches << '\t'
+                   << row.distinct << '\t' << row.batch_size << '\t' << (row.query ? "us/query" : "ms")
+                   << '\t' << row.median << '\t' << row.minimum << '\t' << row.maximum << '\n';
+        }
+    }
+    if (config.detailed) print_time_comparison_summary(summary);
 }
 
 #else
@@ -649,6 +755,20 @@ void run_memory_for_dataset(const Config& config, const Dataset& dataset,
               << std::setw(18) << "Peak extra [B]" << '\n';
     print_rule('-', 151);
 
+    MemoryResult rank_memory{};
+    for (std::size_t i = 0; i < std::min<std::size_t>(prepared.bwt.size(), 257); ++i) {
+        std::size_t count = 0;
+        const auto current = measure_memory(
+            [&] { count = prepared.rank.rank(prepared.bwt[i],
+                      (i * 104729U) % (prepared.rank.size() + 1)); },
+            [&] { consume(count); return sizeof(count); });
+        rank_memory.retained_heap = std::max(rank_memory.retained_heap, current.retained_heap);
+        rank_memory.peak_extra_heap = std::max(rank_memory.peak_extra_heap, current.peak_extra_heap);
+        rank_memory.temporary_heap = std::max(rank_memory.temporary_heap, current.temporary_heap);
+        rank_memory.logical_result = current.logical_result;
+    }
+    print_memory_row(summary, dataset, "rank()", "0", "", "0", "", "", rank_memory, true);
+
     const fm_index::FMIndex public_index(text, config.checkpoint_spacing);
     for (const QuerySet& query_set : query_sets) {
         for (const QueryGroup& group : make_query_groups(query_set)) {
@@ -705,7 +825,7 @@ void run_memory_for_dataset(const Config& config, const Dataset& dataset,
 void print_memory_comparison_summary(const std::vector<MemorySummaryRow>& summary) {
     std::cout << "\n\nFINAL MEMORY SUMMARY BY INPUT CLASS\n"
               << "All values are bytes; compare rows with identical input fields.\n";
-    for (std::string_view dataset : {"random", "natural", "repetitive"}) {
+    for (std::string_view dataset : {"random", "natural", "repetitive", "file"}) {
         const bool present = std::any_of(summary.begin(), summary.end(), [&](const auto& row) {
             return row.dataset == dataset;
         });
@@ -737,24 +857,64 @@ void print_memory_comparison_summary(const std::vector<MemorySummaryRow>& summar
     }
 }
 
+void run_compact_memory(const Config& config, const Dataset& dataset) {
+    std::optional<fm_index::FMIndex> index;
+    const MemoryResult result = measure_memory(
+        [&] { index.emplace(dataset.text, config.checkpoint_spacing); },
+        [] { return std::size_t{0}; });
+    constexpr double mib = 1024.0 * 1024.0;
+    std::cout << std::left << std::setw(14) << dataset.name << std::right
+              << std::setw(12) << dataset.text.size() << std::fixed << std::setprecision(3)
+              << std::setw(16) << static_cast<double>(result.retained_heap) / mib
+              << std::setw(14) << static_cast<double>(result.retained_heap) /
+                                     static_cast<double>(dataset.text.size())
+              << std::setw(16) << static_cast<double>(result.peak_extra_heap) / mib
+              << std::setw(16) << static_cast<double>(result.temporary_heap) / mib << '\n';
+    consume(index->size());
+}
+
 void run_memory(const Config& config) {
     std::cout << "Sequential FM-index benchmark: measured heap memory\n"
               << "Allocation tracker: enabled; no execution times are measured in this process.\n"
               << "Existing inputs are excluded; retained output and temporary peak are separate.\n"
-              << "For FM-index/rank, logical output includes the object plus its retained heap.\n"
-              << "Query rows are maxima within each displayed hit-class group.\n"
-              << "Generated datasets and query sets are deterministic for repeatable comparisons.\n"
-              << "Heap bytes exclude stack/static storage, process RAM and allocator overhead.\n"
-              << "Queries are reported separately for 0, 1, 2-16 and >16 matches.\n";
+              << "Heap bytes exclude stack/static storage, process RAM and allocator overhead.\n";
+    if (config.detailed) {
+        std::cout << "For FM-index/rank, logical output includes the object plus its retained heap.\n"
+                  << "Query rows are maxima within each displayed hit-class group.\n";
+    }
+    if (!config.detailed) {
+        std::cout << "FM-index construction; B/B = retained heap / input bytes.\n"
+                  << std::left << std::setw(14) << "Dataset" << std::right
+                  << std::setw(12) << "Text B" << std::setw(16) << "Retained MiB"
+                  << std::setw(14) << "B/B" << std::setw(16) << "Peak MiB"
+                  << std::setw(16) << "Temporary MiB" << '\n';
+    }
     std::vector<MemorySummaryRow> summary;
     for (std::size_t size = config.min_text_size;;) {
         const auto datasets = make_datasets(config, size);
-        for (const Dataset& dataset : datasets) run_memory_for_dataset(config, dataset, summary);
+        for (const Dataset& dataset : datasets) {
+            if (config.detailed) run_memory_for_dataset(config, dataset, summary);
+            else run_compact_memory(config, dataset);
+        }
         if (size >= config.max_text_size) break;
         size = size > std::numeric_limits<std::size_t>::max() / 2
             ? config.max_text_size : std::min(config.max_text_size, size * 2);
     }
-    print_memory_comparison_summary(summary);
+    if (!config.report_tsv.empty()) {
+        std::ofstream report(config.report_tsv);
+        report.exceptions(std::ios::failbit | std::ios::badbit);
+        report << "Dataset\tTextBytes\tOperation\tPatternBytes\tHitClass\tHits\tDistinct\tRetainedBytes\tPeakBytes\tTemporaryBytes\tLogicalBytes\n";
+        for (const auto& row : summary) {
+            report << row.dataset << '\t' << row.text_size << '\t' << row.operation << '\t'
+                   << (row.query ? row.pattern_size : "0") << '\t'
+                   << (row.query ? row.hit_class : "") << '\t'
+                   << (row.query ? row.matches : "") << '\t'
+                   << (row.query ? row.distinct : "0") << '\t'
+                   << row.result.retained_heap << '\t' << row.result.peak_extra_heap << '\t'
+                   << row.result.temporary_heap << '\t' << row.result.logical_result << '\n';
+        }
+    }
+    if (config.detailed) print_memory_comparison_summary(summary);
 }
 
 #endif
@@ -785,6 +945,19 @@ void validate(const Config& config) {
 
 int run(const Config& config) {
     validate(config);
+    if (!config.text_file.empty()) {
+        std::ifstream input(config.text_file, std::ios::binary | std::ios::ate);
+        if (!input || input.tellg() < 0 ||
+            static_cast<std::uintmax_t>(input.tellg()) < config.max_text_size) {
+            throw std::invalid_argument("Text file must be readable and contain at least --max bytes");
+        }
+        std::cout << "Corpus: " << config.text_file << " (exact prefixes, no repetition)\n";
+    }
+    std::cout << "Mode: " << (config.detailed ? "detailed" : "compact")
+              << " | text bytes: " << config.min_text_size << ".." << config.max_text_size
+              << " (doubling) | checkpoint: " << config.checkpoint_spacing << " | patterns:";
+    for (auto length : config.pattern_sizes) std::cout << ' ' << length;
+    std::cout << "\nNatural synthetic input repeats a short paragraph; use --text-file for a real corpus.\n";
     {
         const fm_index::FMIndex warmup_index("BANANA", config.checkpoint_spacing);
         consume(static_cast<std::uint64_t>(warmup_index.count("ANA")));

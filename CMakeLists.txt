@@ -100,4 +100,11 @@ if(BUILD_TESTING)
         "-DTEST_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli_tests"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_tests.cmake"
     )
+
+    add_test(NAME benchmark_cli COMMAND "${CMAKE_COMMAND}"
+        "-DTIMING=$<TARGET_FILE:fm_index_benchmark>"
+        "-DMEMORY=$<TARGET_FILE:fm_index_memory_benchmark>"
+        "-DTEST_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/benchmark_tests"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/benchmark_tests.cmake"
+    )
 endif()

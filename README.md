@@ -46,6 +46,27 @@ OpenMP-a, CUDA-e niti drugih niti.
 
 ## Mjerenje vremena i heap memorije
 
+Sve pokrenite jednom PowerShell komandom iz korijena projekta:
+
+```powershell
+.\benchmark.ps1
+```
+
+Skripta sama priprema Release build i pokreće vremenski i memorijski program
+u odvojenim procesima. Izvještaj prvo prikazuje **FM-index: ukupnu izgradnju,
+count i locate**, pa ispod **svaki algoritam zasebno**, s vremenom i memorijom
+jedno uz drugo. Za brzu probu:
+
+```powershell
+.\benchmark.ps1 --min 1024 --max 4096 --pattern 4
+```
+
+Rezultati i postavke čuvaju se u zasebnom direktoriju unutar
+`build/benchmark-results/`. Podrazumijevano se koriste veličine 1–16 MiB,
+2 zagrijavanja i 10 vremenskih mjerenja. Skripta prihvata i `--text-file`.
+
+### Odvojeno pokretanje programa
+
 Benchmark je odvojen od postojeće konzolne aplikacije i serijske implementacije.
 Za realne rezultate izgradite i pokrenite **Release** varijantu:
 
@@ -57,21 +78,29 @@ cmake --build --preset release
 .\build\release\fm_index_memory_benchmark.exe
 ```
 
-Vrijeme i memorija namjerno se mjere u odvojenim procesima. Program
-`fm_index_benchmark` koristi standardni alokator i `std::chrono::steady_clock`,
-dok `fm_index_memory_benchmark` uključuje praćenje alokacija i ne izvodi
-vremenska mjerenja. Oba zadržavaju ukupnu izgradnju javnog `FMIndex` interfejsa,
-a dodatno prikazuju SA, BWT, C tabelu, checkpoint rank, backward search i
-izdvajanje/sortiranje pozicija.
+Vrijeme i memorija mjere se u odvojenim procesima. Osnovni ispis prikazuje
+ukupnu izgradnju FM-indexa i `count()`/`locate()` za vrijeme, a zadrzani heap,
+odnos B/B i vrsni dodatni heap za memoriju. Komponente se dodatno mjere samo
+uz `--detailed`. Osnovni prikaz ne ponavlja rezultate u zavrsnom pregledu.
 
-Podrazumijevani ulazi obuhvataju nasumični, prirodni i repetitivni tekst te
-različite postojeće i nepostojeće obrasce dužina 4, 16, 32 i 128 bajtova.
-Upiti se prikazuju odvojeno za 0, 1, 2–16 i više od 16 pogodaka, pa trošak
-`locate()` s velikim rezultatom nije pomiješan s neuspješnim pretragama. Kratki
-upiti se mjere u iterativno kalibrisanim serijama i prikazuju u µs/upit, uz
-medijan, minimum i maksimum. Memorijski izlaz razlikuje zadržani rezultat,
-privremeni heap i vršni dodatni heap; ne predstavlja ukupan RAM procesa.
-Na kraju oba programa ispisuje se konsolidovani pregled za svaku ulaznu klasu
-(`random`, `natural` i `repetitive`). Redovi s istom veličinom teksta, obrasca
-i klasom pogodaka mogu se direktno koristiti za poređenje verzija i računanje
-ubrzanja. Opcija `--help` prikazuje sve postavke.
+Podrazumijevano: **1, 2, 4, 8 i 16 MiB**, obrasci od 4, 16, 32 i 128 bajtova,
+**2 zagrijavanja i 10 vremenskih mjerenja**. Puni prolaz moze potrajati.
+Za brzu provjeru:
+
+```powershell
+.\build\release\fm_index_benchmark.exe --min 1024 --max 4096 --pattern 4
+.\build\release\fm_index_benchmark.exe --min 1024 --max 4096 --pattern 4 --detailed
+.\build\release\fm_index_memory_benchmark.exe --min 1024 --max 4096
+```
+
+Za stvarni korpus koristite `--text-file`; program uzima prefikse datoteke
+bez ponavljanja. Datoteka mora imati najmanje `--max` bajtova. Ova opcija
+zamjenjuje generisane skupove, bez obzira na `--data`.
+
+```powershell
+.\build\release\fm_index_benchmark.exe --text-file "C:\podaci\korpus.txt" --min 1048576 --max 16777216
+.\build\release\fm_index_memory_benchmark.exe --text-file "C:\podaci\korpus.txt" --min 1048576 --max 16777216
+```
+
+[Metodologija i znacenje kolona](docs/project/benchmarking.md) objasnjavaju
+postupak i poredjenje verzija. `--help` prikazuje sve opcije.
