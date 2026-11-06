@@ -1,11 +1,17 @@
 #include "bench.hpp"
 
 #include <atomic>
+#ifdef BENCHMARK_MEMORY_TRACKING
 #include <cstdlib>
 #include <limits>
 #include <new>
+#endif
 
 namespace {
+
+std::atomic<std::uint64_t> observed_value{0};
+
+#ifdef BENCHMARK_MEMORY_TRACKING
 
 struct alignas(std::max_align_t) AllocationHeader {
     std::size_t size;
@@ -14,7 +20,6 @@ struct alignas(std::max_align_t) AllocationHeader {
 
 std::atomic<std::size_t> live_bytes{0};
 std::atomic<std::size_t> peak_bytes{0};
-std::atomic<std::uint64_t> observed_value{0};
 
 void record_allocation(std::size_t size) noexcept {
     const std::size_t live = live_bytes.fetch_add(size, std::memory_order_relaxed) + size;
@@ -58,8 +63,11 @@ void deallocate(void* pointer) noexcept {
     std::free(allocation);
 }
 
+#endif
+
 } // namespace
 
+#ifdef BENCHMARK_MEMORY_TRACKING
 void* operator new(std::size_t size) {
     return allocate(size, alignof(std::max_align_t));
 }
@@ -124,18 +132,25 @@ void operator delete(void* pointer, std::align_val_t, const std::nothrow_t&) noe
 void operator delete[](void* pointer, std::align_val_t, const std::nothrow_t&) noexcept {
     deallocate(pointer);
 }
+#endif
 
 namespace benchmark {
 
 MemorySnapshot memory_snapshot() noexcept {
+#ifdef BENCHMARK_MEMORY_TRACKING
     return {
         live_bytes.load(std::memory_order_relaxed),
         peak_bytes.load(std::memory_order_relaxed)
     };
+#else
+    return {};
+#endif
 }
 
 void reset_memory_peak() noexcept {
+#ifdef BENCHMARK_MEMORY_TRACKING
     peak_bytes.store(live_bytes.load(std::memory_order_relaxed), std::memory_order_relaxed);
+#endif
 }
 
 void consume(std::uint64_t value) noexcept {

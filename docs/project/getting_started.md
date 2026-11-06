@@ -168,10 +168,13 @@ Za mjerenje performansi koristite Release izvršni program:
 
 ```powershell
 .\build\release\fm_index_benchmark.exe
+.\build\release\fm_index_memory_benchmark.exe
 ```
 
-Pokrenite `.\build\release\fm_index_benchmark.exe --help` za opcije veličine
-ulaza, broja zagrijavanja i ponavljanja. Benchmark je zaseban od interaktivnog
+Prvi program mjeri isključivo vrijeme sa standardnim alokatorom, a drugi
+isključivo C++ heap memoriju s uključenim praćenjem alokacija. Pokrenite bilo
+koji od njih s `--help` za opcije veličine i vrste ulaza, dužine obrazaca,
+broja upita, zagrijavanja i ponavljanja. Benchmarki su zasebni od interaktivnog
 `fm_index_cli.exe`, pa mjerenje ne mijenja njegov način rada.
 
 ## Šta ide u Git?
@@ -186,3 +189,16 @@ potreban za kompajliranje ili pokretanje programa.
 Zvanična dokumentacija: [MSYS2 priprema](https://www.msys2.org/),
 [GCC u VS Code-u](https://code.visualstudio.com/docs/cpp/config-mingw),
 [CMake preseti](https://cmake.org/cmake/help/latest/manual/cmake-presets.7.html).
+
+## Osnovni i detaljni benchmark
+
+Za objedinjeni izvještaj koristite `.\benchmark.ps1`. Ta jedna komanda
+priprema Release build i prvo prikazuje ukupna mjerenja FM-indexa, a zatim
+svaku komponentu s vremenom i memorijom. Brza proba:
+`.\benchmark.ps1 --min 1024 --max 4096 --pattern 4`.
+
+Osnovni ispis fokusiran je na cijeli FM-index. Za komponente dodajte `--detailed`.
+Podrazumijevani vremenski prolaz koristi 1-16 MiB, 2 zagrijavanja i 10 mjerenja;
+za brzu provjeru dodajte `--min 1024 --max 4096 --pattern 4`.
+Stvarni korpus se zadaje opcijom `--text-file "C:\podaci\korpus.txt"`.
+Pogledajte [metodologiju i znacenje kolona](benchmarking.md).

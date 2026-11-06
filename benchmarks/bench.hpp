@@ -6,19 +6,27 @@
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
 namespace benchmark {
 
 struct Config {
-    std::size_t min_text_size = 1U << 10;
-    std::size_t max_text_size = 1U << 18;
-    std::size_t pattern_size = 32;
+    std::size_t min_text_size = 1U << 20;
+    std::size_t max_text_size = 1U << 24;
+    std::vector<std::size_t> pattern_sizes{4, 16, 32, 128};
     std::size_t checkpoint_spacing = 256;
-    std::size_t queries_per_run = 1'000;
-    int warmups = 1;
-    int repeats = 7;
+    // Zero selects an automatically calibrated batch. A positive value is a
+    // caller-requested lower bound, useful for reproducible fixed workloads.
+    std::size_t queries_per_run = 0;
+    double minimum_batch_seconds = 0.01;
+    std::string data_kind = "all";
+    bool detailed = false;
+    std::string text_file;
+    std::string report_tsv;
+    int warmups = 2;
+    int repeats = 10;
 };
 
 struct Sample {
@@ -43,6 +51,9 @@ void consume(std::uint64_t value) noexcept;
 
 template <class Run, class Observe>
 Sample measure(const Config& config, Run run, Observe observe) {
+    // The measurement protocol intentionally follows the LAB1 benchmark:
+    // untimed warmups, fenced timed repetitions, an observable result, and a
+    // median calculated from the retained individual runs.
     using Clock = std::chrono::steady_clock;
     static_assert(Clock::is_steady, "Benchmark clock must be monotonic");
 
