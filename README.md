@@ -66,6 +66,12 @@ izdvajanje/sortiranje pozicija.
 
 Podrazumijevani ulazi obuhvataju nasumični, prirodni i repetitivni tekst te
 različite postojeće i nepostojeće obrasce dužina 4, 16, 32 i 128 bajtova.
-Kratki upiti se mjere u kalibrisanim serijama i prikazuju u µs/upit. Memorijski
-izlaz razlikuje zadržani rezultat, privremeni heap i vršni dodatni heap; ne
-predstavlja ukupan RAM procesa. Opcija `--help` prikazuje sve postavke.
+Upiti se prikazuju odvojeno za 0, 1, 2–16 i više od 16 pogodaka, pa trošak
+`locate()` s velikim rezultatom nije pomiješan s neuspješnim pretragama. Kratki
+upiti se mjere u iterativno kalibrisanim serijama i prikazuju u µs/upit, uz
+medijan, minimum i maksimum. Memorijski izlaz razlikuje zadržani rezultat,
+privremeni heap i vršni dodatni heap; ne predstavlja ukupan RAM procesa.
+Na kraju oba programa ispisuje se konsolidovani pregled za svaku ulaznu klasu
+(`random`, `natural` i `repetitive`). Redovi s istom veličinom teksta, obrasca
+i klasom pogodaka mogu se direktno koristiti za poređenje verzija i računanje
+ubrzanja. Opcija `--help` prikazuje sve postavke.

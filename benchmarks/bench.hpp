@@ -48,6 +48,9 @@ void consume(std::uint64_t value) noexcept;
 
 template <class Run, class Observe>
 Sample measure(const Config& config, Run run, Observe observe) {
+    // The measurement protocol intentionally follows the LAB1 benchmark:
+    // untimed warmups, fenced timed repetitions, an observable result, and a
+    // median calculated from the retained individual runs.
     using Clock = std::chrono::steady_clock;
     static_assert(Clock::is_steady, "Benchmark clock must be monotonic");
 

@@ -16,7 +16,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
-#include <memory>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -36,6 +36,15 @@ struct Query {
 struct QuerySet {
     std::size_t pattern_size = 0;
     std::vector<Query> queries;
+};
+
+struct QueryGroup {
+    std::string name;
+    std::size_t pattern_size = 0;
+    std::vector<const Query*> queries;
+    std::size_t minimum_matches = 0;
+    std::size_t maximum_matches = 0;
+    std::size_t total_matches = 0;
 };
 
 struct PreparedIndex {
@@ -157,32 +166,83 @@ std::vector<QuerySet> make_query_sets(
     return sets;
 }
 
-std::string hit_profile(const QuerySet& set) {
-    std::size_t zero = 0, one = 0, few = 0, many = 0;
+std::vector<QueryGroup> make_query_groups(const QuerySet& set) {
+    std::vector<QueryGroup> groups{
+        {"0 (absent)", set.pattern_size, {}, 0, 0, 0},
+        {"1 (single)", set.pattern_size, {}, 0, 0, 0},
+        {"2-16 (few)", set.pattern_size, {}, 0, 0, 0},
+        {">16 (many)", set.pattern_size, {}, 0, 0, 0}
+    };
     for (const Query& query : set.queries) {
-        if (query.matches == 0) ++zero;
-        else if (query.matches == 1) ++one;
-        else if (query.matches <= 16) ++few;
-        else ++many;
+        const std::size_t group_index = query.matches == 0 ? 0 :
+            query.matches == 1 ? 1 : query.matches <= 16 ? 2 : 3;
+        QueryGroup& group = groups[group_index];
+        group.queries.push_back(&query);
+        if (group.queries.size() == 1) {
+            group.minimum_matches = query.matches;
+            group.maximum_matches = query.matches;
+        } else {
+            group.minimum_matches = std::min(group.minimum_matches, query.matches);
+            group.maximum_matches = std::max(group.maximum_matches, query.matches);
+        }
+        group.total_matches += query.matches;
     }
-    return std::to_string(zero) + "/" + std::to_string(one) + "/" +
-        std::to_string(few) + "/" + std::to_string(many);
+    groups.erase(std::remove_if(groups.begin(), groups.end(), [](const QueryGroup& group) {
+        return group.queries.empty();
+    }), groups.end());
+    return groups;
 }
 
-std::size_t total_matches(const QuerySet& set) {
-    std::size_t total = 0;
-    for (const Query& query : set.queries) total += query.matches;
-    return total;
+std::string matches_per_query(const QueryGroup& group) {
+    if (group.minimum_matches == group.maximum_matches) {
+        return std::to_string(group.minimum_matches);
+    }
+    return std::to_string(group.minimum_matches) + "-" +
+        std::to_string(group.maximum_matches);
+}
+
+#ifndef BENCHMARK_MEMORY_MODE
+double maximum_seconds(const Sample& sample) {
+    return *std::max_element(sample.runs_seconds.begin(), sample.runs_seconds.end());
+}
+#endif
+
+void print_rule(char character = '-', std::size_t width = 134) {
+    std::cout << std::string(width, character) << '\n';
+}
+
+void print_dataset_title(const Dataset& dataset, std::size_t width = 134) {
+    std::cout << '\n';
+    print_rule('=', width);
+    std::cout << "Dataset: " << dataset.name << " | text: " << dataset.text.size() << " B\n";
+    print_rule('=', width);
 }
 
 #ifndef BENCHMARK_MEMORY_MODE
 
 struct TimedBatch { Sample sample; std::size_t queries_per_run = 0; };
 
+struct TimeSummaryRow {
+    std::string dataset;
+    std::size_t text_size = 0;
+    std::string operation;
+    std::size_t pattern_size = 0;
+    std::string hit_class;
+    std::string matches;
+    std::size_t distinct = 0;
+    std::size_t total_matches = 0;
+    std::size_t batch_size = 0;
+    double median = 0.0;
+    double minimum = 0.0;
+    double maximum = 0.0;
+    bool query = false;
+};
+
 template <class Operation>
 TimedBatch measure_query_batch(const Config& config, std::size_t distinct, Operation operation) {
     using Clock = std::chrono::steady_clock;
-    std::size_t count = distinct;
+    constexpr std::size_t maximum_automatic_queries = 10'000'000;
+    std::size_t count = std::max(distinct, config.queries_per_run);
     const auto run_batch = [&](std::size_t batch_size) {
         std::uint64_t value = 0;
         for (std::size_t i = 0; i < batch_size; ++i) {
@@ -192,17 +252,28 @@ TimedBatch measure_query_batch(const Config& config, std::size_t distinct, Opera
         return value;
     };
 
-    const auto start = Clock::now();
-    run_batch(count);
-    const double elapsed = std::chrono::duration<double>(Clock::now() - start).count();
-    if (elapsed > 0.0 && elapsed < config.minimum_batch_seconds) {
-        constexpr std::size_t maximum_queries = 10'000'000;
-        const double scaled = std::ceil(static_cast<double>(count) *
-                                        config.minimum_batch_seconds / elapsed);
-        count = static_cast<std::size_t>(
-            std::min(scaled, static_cast<double>(maximum_queries)));
+    // A single extrapolation is unreliable for sub-microsecond operations:
+    // first-call effects can make the calibration sample look much slower than
+    // its steady state. Recheck the enlarged batch until it really reaches the
+    // requested duration (or the automatic safety limit).
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        const auto start = Clock::now();
+        run_batch(count);
+        const double elapsed = std::chrono::duration<double>(Clock::now() - start).count();
+        if (elapsed >= config.minimum_batch_seconds ||
+            count >= maximum_automatic_queries) {
+            break;
+        }
+
+        const double ratio = elapsed > 0.0
+            ? config.minimum_batch_seconds / elapsed
+            : 10.0;
+        const double factor = std::max(2.0, ratio * 1.2);
+        const double scaled = std::ceil(static_cast<double>(count) * factor);
+        const std::size_t next = static_cast<std::size_t>(
+            std::min(scaled, static_cast<double>(maximum_automatic_queries)));
+        count = std::max(count + 1, next);
     }
-    count = std::max(count, config.queries_per_run);
 
     std::uint64_t observation = 0;
     Sample sample = measure(config,
@@ -211,73 +282,108 @@ TimedBatch measure_query_batch(const Config& config, std::size_t distinct, Opera
     return {std::move(sample), count};
 }
 
-void print_build_time_row(const Dataset& dataset, std::string_view component, const Sample& sample) {
-    std::cout << dataset.name << '\t' << dataset.text.size() << '\t' << component << '\t'
-              << std::fixed << std::setprecision(3) << sample.median_seconds * 1e3 << '\t'
-              << sample.minimum_seconds * 1e3 << '\n';
+void print_build_time_row(std::vector<TimeSummaryRow>& summary, const Dataset& dataset,
+                          std::string_view component, const Sample& sample) {
+    std::cout << std::left << std::setw(28) << component << std::right
+              << std::fixed << std::setprecision(3)
+              << std::setw(18) << sample.median_seconds * 1e3
+              << std::setw(18) << sample.minimum_seconds * 1e3
+              << std::setw(18) << maximum_seconds(sample) * 1e3 << '\n';
+    summary.push_back({dataset.name, dataset.text.size(), std::string(component),
+        0, "", "", 0, 0, 0, sample.median_seconds * 1e3,
+        sample.minimum_seconds * 1e3, maximum_seconds(sample) * 1e3, false});
 }
 
 template <class Operation>
-void print_query_time_row(const Config& config, const Dataset& dataset,
-                          const QuerySet& queries, std::string_view name, Operation operation) {
-    const TimedBatch timed = measure_query_batch(config, queries.queries.size(), operation);
+void print_query_time_row(const Config& config, std::vector<TimeSummaryRow>& summary,
+                          const Dataset& dataset, const QueryGroup& group,
+                          std::string_view name, Operation operation) {
+    const TimedBatch timed = measure_query_batch(config, group.queries.size(), operation);
     const double divisor = static_cast<double>(timed.queries_per_run);
-    std::cout << dataset.name << '\t' << dataset.text.size() << '\t'
-              << queries.pattern_size << '\t' << queries.queries.size() << '\t'
-              << hit_profile(queries) << '\t' << total_matches(queries) << '\t' << name << '\t'
-              << timed.queries_per_run << '\t' << std::fixed << std::setprecision(3)
-              << timed.sample.median_seconds * 1e6 / divisor << '\t'
-              << timed.sample.minimum_seconds * 1e6 / divisor << '\n';
+    std::cout << std::left << std::setw(18) << name << std::right
+              << std::setw(10) << group.pattern_size
+              << std::setw(15) << group.name
+              << std::setw(10) << group.queries.size()
+              << std::setw(13) << matches_per_query(group)
+              << std::setw(13) << group.total_matches
+              << std::setw(13) << timed.queries_per_run
+              << std::fixed << std::setprecision(3)
+              << std::setw(14) << timed.sample.median_seconds * 1e6 / divisor
+              << std::setw(14) << timed.sample.minimum_seconds * 1e6 / divisor
+              << std::setw(14) << maximum_seconds(timed.sample) * 1e6 / divisor << '\n';
+    summary.push_back({dataset.name, dataset.text.size(), std::string(name),
+        group.pattern_size, group.name, matches_per_query(group), group.queries.size(),
+        group.total_matches, timed.queries_per_run,
+        timed.sample.median_seconds * 1e6 / divisor,
+        timed.sample.minimum_seconds * 1e6 / divisor,
+        maximum_seconds(timed.sample) * 1e6 / divisor, true});
 }
 
-void run_time_for_dataset(const Config& config, const Dataset& dataset) {
+void run_time_for_dataset(const Config& config, const Dataset& dataset,
+                          std::vector<TimeSummaryRow>& summary) {
     const std::string_view text(dataset.text);
     PreparedIndex prepared(text, config.checkpoint_spacing);
     const std::vector<QuerySet> query_sets = make_query_sets(config, text, prepared);
 
-    std::cout << "\nDataset: " << dataset.name << ", text_B=" << dataset.text.size() << "\n"
-              << "Measured execution time: construction\n"
-              << "data\ttext_B\tcomponent\tmedian_ms\tminimum_ms\n";
+    print_dataset_title(dataset);
+    std::cout << "Measured execution time - construction\n";
+    print_rule();
+    std::cout << std::left << std::setw(28) << "Component" << std::right
+              << std::setw(18) << "Median [ms]"
+              << std::setw(18) << "Minimum [ms]"
+              << std::setw(18) << "Maximum [ms]" << '\n';
+    print_rule();
 
-    std::unique_ptr<fm_index::FMIndex> full_index;
+    std::optional<fm_index::FMIndex> full_index;
     Sample sample = measure(config,
-        [&] { full_index = std::make_unique<fm_index::FMIndex>(text, config.checkpoint_spacing); },
+        [&] { full_index.emplace(text, config.checkpoint_spacing); },
         [&] { const auto value = full_index->size(); full_index.reset(); return value; });
-    print_build_time_row(dataset, "FM-index", sample);
+    print_build_time_row(summary, dataset, "FM-index", sample);
 
     std::vector<std::size_t> suffix_array;
     sample = measure(config,
         [&] { suffix_array = fm_index::build_suffix_array(text); },
         [&] { const auto value = suffix_array.size();
               std::vector<std::size_t>{}.swap(suffix_array); return value; });
-    print_build_time_row(dataset, "suffix-array", sample);
+    print_build_time_row(summary, dataset, "suffix-array", sample);
 
     std::vector<fm_index::BwtSymbol> bwt;
     sample = measure(config,
         [&] { bwt = fm_index::build_bwt(text, prepared.suffix_array); },
         [&] { const auto value = bwt.size();
               std::vector<fm_index::BwtSymbol>{}.swap(bwt); return value; });
-    print_build_time_row(dataset, "BWT", sample);
+    print_build_time_row(summary, dataset, "BWT", sample);
 
     fm_index::CTable c_table{};
     sample = measure(config,
         [&] { c_table = fm_index::build_c_table(prepared.bwt); },
         [&] { return c_table.back(); });
-    print_build_time_row(dataset, "C-table", sample);
+    print_build_time_row(summary, dataset, "C-table", sample);
 
     std::vector<std::vector<fm_index::BwtSymbol>> rank_inputs(
         static_cast<std::size_t>(config.warmups + config.repeats), prepared.bwt);
     std::size_t input_index = 0;
-    std::unique_ptr<fm_index::CheckpointRank> rank;
+    std::optional<fm_index::CheckpointRank> rank;
     sample = measure(config,
-        [&] { rank = std::make_unique<fm_index::CheckpointRank>(
+        [&] { rank.emplace(
                   std::move(rank_inputs[input_index++]), config.checkpoint_spacing); },
         [&] { const auto value = rank->checkpoint_count(); rank.reset(); return value; });
-    print_build_time_row(dataset, "checkpoint-rank", sample);
+    print_build_time_row(summary, dataset, "checkpoint-rank", sample);
 
-    std::cout << "\nMeasured execution time: queries\n"
-              << "data\ttext_B\tpattern_B\tdistinct_queries\thits_0/1/few/many\t"
-                 "matches_per_set\toperation\tqueries_per_run\tmedian_us/query\tminimum_us/query\n";
+    print_rule();
+    std::cout << "\nMeasured execution time - queries\n";
+    print_rule();
+    std::cout << std::left << std::setw(18) << "Operation" << std::right
+              << std::setw(10) << "Pattern B"
+              << std::setw(15) << "Hit class"
+              << std::setw(10) << "Distinct"
+              << std::setw(13) << "Hits/query"
+              << std::setw(13) << "Total hits"
+              << std::setw(13) << "Batch"
+              << std::setw(14) << "Median us/q"
+              << std::setw(14) << "Min us/q"
+              << std::setw(14) << "Max us/q" << '\n';
+    print_rule();
 
     const TimedBatch rank_queries = measure_query_batch(config,
         std::min<std::size_t>(prepared.bwt.size(), 257), [&](std::size_t i) {
@@ -285,32 +391,98 @@ void run_time_for_dataset(const Config& config, const Dataset& dataset) {
             const std::size_t end = (i * 104729U) % (prepared.rank.size() + 1);
             return prepared.rank.rank(symbol, end);
         });
-    std::cout << dataset.name << '\t' << dataset.text.size()
-              << "\t-\t-\t-\t-\trank\t" << rank_queries.queries_per_run << '\t'
+    const double rank_divisor = static_cast<double>(rank_queries.queries_per_run);
+    std::cout << std::left << std::setw(18) << "rank()" << std::right
+              << std::setw(10) << "-" << std::setw(15) << "-"
+              << std::setw(10) << "-" << std::setw(13) << "-"
+              << std::setw(13) << "-" << std::setw(13) << rank_queries.queries_per_run
               << std::fixed << std::setprecision(3)
-              << rank_queries.sample.median_seconds * 1e6 /
-                     static_cast<double>(rank_queries.queries_per_run) << '\t'
-              << rank_queries.sample.minimum_seconds * 1e6 /
-                     static_cast<double>(rank_queries.queries_per_run) << '\n';
+              << std::setw(14) << rank_queries.sample.median_seconds * 1e6 / rank_divisor
+              << std::setw(14) << rank_queries.sample.minimum_seconds * 1e6 / rank_divisor
+              << std::setw(14) << maximum_seconds(rank_queries.sample) * 1e6 / rank_divisor << '\n';
+    summary.push_back({dataset.name, dataset.text.size(), "rank()", 0, "", "", 0, 0,
+        rank_queries.queries_per_run,
+        rank_queries.sample.median_seconds * 1e6 / rank_divisor,
+        rank_queries.sample.minimum_seconds * 1e6 / rank_divisor,
+        maximum_seconds(rank_queries.sample) * 1e6 / rank_divisor, true});
 
     const fm_index::FMIndex public_index(text, config.checkpoint_spacing);
-    for (const QuerySet& queries : query_sets) {
-        print_query_time_row(config, dataset, queries, "backward-search", [&](std::size_t i) {
-            const Query& query = queries.queries[i % queries.queries.size()];
-            return fm_index::backward_search(query.pattern, prepared.c_table, prepared.rank).size();
+    for (const QuerySet& query_set : query_sets) {
+        for (const QueryGroup& group : make_query_groups(query_set)) {
+            print_query_time_row(config, summary, dataset, group,
+                "backward-search", [&](std::size_t i) {
+                const Query& query = *group.queries[i % group.queries.size()];
+                return fm_index::backward_search(
+                    query.pattern, prepared.c_table, prepared.rank).size();
+            });
+            print_query_time_row(config, summary, dataset, group,
+                "extract+sort", [&](std::size_t i) {
+                const Query& query = *group.queries[i % group.queries.size()];
+                return fm_index::locate(prepared.suffix_array, query.interval).size();
+            });
+            print_query_time_row(config, summary, dataset, group, "count()", [&](std::size_t i) {
+                const Query& query = *group.queries[i % group.queries.size()];
+                return public_index.count(query.pattern);
+            });
+            print_query_time_row(config, summary, dataset, group, "locate()", [&](std::size_t i) {
+                const Query& query = *group.queries[i % group.queries.size()];
+                return public_index.locate(query.pattern).size();
+            });
+        }
+    }
+    print_rule();
+}
+
+void print_time_comparison_summary(const std::vector<TimeSummaryRow>& summary) {
+    std::cout << "\n\nFINAL COMPARISON SUMMARY BY INPUT CLASS\n"
+              << "Use rows with identical text/pattern/hit-class fields when calculating speedup.\n";
+    for (std::string_view dataset : {"random", "natural", "repetitive"}) {
+        const bool present = std::any_of(summary.begin(), summary.end(), [&](const auto& row) {
+            return row.dataset == dataset;
         });
-        print_query_time_row(config, dataset, queries, "extract+sort", [&](std::size_t i) {
-            const Query& query = queries.queries[i % queries.queries.size()];
-            return fm_index::locate(prepared.suffix_array, query.interval).size();
-        });
-        print_query_time_row(config, dataset, queries, "count()", [&](std::size_t i) {
-            const Query& query = queries.queries[i % queries.queries.size()];
-            return public_index.count(query.pattern);
-        });
-        print_query_time_row(config, dataset, queries, "locate()", [&](std::size_t i) {
-            const Query& query = queries.queries[i % queries.queries.size()];
-            return public_index.locate(query.pattern).size();
-        });
+        if (!present) continue;
+
+        std::cout << '\n';
+        print_rule('=');
+        std::cout << "Input class: " << dataset << '\n';
+        print_rule('=');
+        std::cout << "Construction [ms]\n";
+        print_rule();
+        std::cout << std::left << std::setw(22) << "Component" << std::right
+                  << std::setw(12) << "Text B" << std::setw(16) << "Median"
+                  << std::setw(16) << "Minimum" << std::setw(16) << "Maximum" << '\n';
+        print_rule();
+        for (const TimeSummaryRow& row : summary) {
+            if (row.dataset != dataset || row.query) continue;
+            std::cout << std::left << std::setw(22) << row.operation << std::right
+                      << std::setw(12) << row.text_size << std::fixed << std::setprecision(3)
+                      << std::setw(16) << row.median << std::setw(16) << row.minimum
+                      << std::setw(16) << row.maximum << '\n';
+        }
+
+        print_rule();
+        std::cout << "Queries [us/query]\n";
+        print_rule();
+        std::cout << std::left << std::setw(18) << "Operation" << std::right
+                  << std::setw(10) << "Text B" << std::setw(10) << "Pattern B"
+                  << std::setw(15) << "Hit class" << std::setw(13) << "Hits/query"
+                  << std::setw(10) << "Distinct" << std::setw(13) << "Batch"
+                  << std::setw(14) << "Median" << std::setw(14) << "Minimum"
+                  << std::setw(14) << "Maximum" << '\n';
+        print_rule();
+        for (const TimeSummaryRow& row : summary) {
+            if (row.dataset != dataset || !row.query) continue;
+            std::cout << std::left << std::setw(18) << row.operation << std::right
+                      << std::setw(10) << row.text_size
+                      << std::setw(10) << (row.pattern_size == 0 ? "-" : std::to_string(row.pattern_size))
+                      << std::setw(15) << (row.hit_class.empty() ? "-" : row.hit_class)
+                      << std::setw(13) << (row.matches.empty() ? "-" : row.matches)
+                      << std::setw(10) << (row.distinct == 0 ? "-" : std::to_string(row.distinct))
+                      << std::setw(13) << row.batch_size << std::fixed << std::setprecision(3)
+                      << std::setw(14) << row.median << std::setw(14) << row.minimum
+                      << std::setw(14) << row.maximum << '\n';
+        }
+        print_rule();
     }
 }
 
@@ -321,15 +493,18 @@ void run_time(const Config& config) {
               << ", minimum query batch=" << config.minimum_batch_seconds * 1e3 << " ms\n"
               << "Inputs and query sets are prepared before timed regions. Build-result destruction is untimed.\n"
               << "Batched extract+sort and locate() include destruction of each returned vector.\n"
-              << "Hit profile means distinct queries with 0/1/2-16/>16 matches.\n";
+              << "Generated datasets and query sets are deterministic for repeatable comparisons.\n"
+              << "Queries are reported separately for 0, 1, 2-16 and >16 matches.\n";
 
+    std::vector<TimeSummaryRow> summary;
     for (std::size_t size = config.min_text_size;;) {
         const auto datasets = make_datasets(config, size);
-        for (const Dataset& dataset : datasets) run_time_for_dataset(config, dataset);
+        for (const Dataset& dataset : datasets) run_time_for_dataset(config, dataset, summary);
         if (size >= config.max_text_size) break;
         size = size > std::numeric_limits<std::size_t>::max() / 2
             ? config.max_text_size : std::min(config.max_text_size, size * 2);
     }
+    print_time_comparison_summary(summary);
 }
 
 #else
@@ -345,6 +520,19 @@ struct MemoryResult {
     std::size_t logical_result = 0;
 };
 
+struct MemorySummaryRow {
+    std::string dataset;
+    std::size_t text_size = 0;
+    std::string operation;
+    std::string pattern_size;
+    std::string hit_class;
+    std::string matches;
+    std::string distinct;
+    std::string total_matches;
+    MemoryResult result;
+    bool query = false;
+};
+
 template <class Build, class LogicalSize>
 MemoryResult measure_memory(Build build, LogicalSize logical_size) {
     const MemorySnapshot before = memory_snapshot();
@@ -356,21 +544,31 @@ MemoryResult measure_memory(Build build, LogicalSize logical_size) {
     return {retained, peak, positive_difference(peak, retained), logical_size()};
 }
 
-void print_memory_row(const Dataset& dataset, std::string_view component,
-                      std::string_view pattern_size, std::string_view distinct,
-                      std::string_view profile, std::size_t matches,
-                      const MemoryResult& result) {
-    std::cout << dataset.name << '\t' << dataset.text.size() << '\t' << component << '\t'
-              << pattern_size << '\t' << distinct << '\t' << profile << '\t' << matches << '\t'
-              << result.logical_result << '\t' << result.retained_heap << '\t'
-              << result.temporary_heap << '\t' << result.peak_extra_heap << '\n';
+void print_memory_row(std::vector<MemorySummaryRow>& summary, const Dataset& dataset,
+                      std::string_view component, std::string_view pattern_size,
+                      std::string_view group, std::string_view distinct,
+                      std::string_view matches, std::string_view total_matches,
+                      const MemoryResult& result, bool query) {
+    std::cout << std::left << std::setw(18) << component << std::right
+              << std::setw(10) << pattern_size
+              << std::setw(15) << group
+              << std::setw(10) << distinct
+              << std::setw(13) << matches
+              << std::setw(13) << total_matches
+              << std::setw(18) << result.logical_result
+              << std::setw(18) << result.retained_heap
+              << std::setw(18) << result.temporary_heap
+              << std::setw(18) << result.peak_extra_heap << '\n';
+    summary.push_back({dataset.name, dataset.text.size(), std::string(component),
+        std::string(pattern_size), std::string(group), std::string(matches),
+        std::string(distinct), std::string(total_matches), result, query});
 }
 
 template <class Operation>
-MemoryResult maximum_query_memory(const QuerySet& queries, Operation operation) {
+MemoryResult maximum_query_memory(const QueryGroup& group, Operation operation) {
     MemoryResult maximum{};
-    for (const Query& query : queries.queries) {
-        const MemoryResult current = operation(query);
+    for (const Query* query : group.queries) {
+        const MemoryResult current = operation(*query);
         maximum.retained_heap = std::max(maximum.retained_heap, current.retained_heap);
         maximum.peak_extra_heap = std::max(maximum.peak_extra_heap, current.peak_extra_heap);
         maximum.temporary_heap = std::max(maximum.temporary_heap, current.temporary_heap);
@@ -379,88 +577,163 @@ MemoryResult maximum_query_memory(const QuerySet& queries, Operation operation) 
     return maximum;
 }
 
-void run_memory_for_dataset(const Config& config, const Dataset& dataset) {
+void run_memory_for_dataset(const Config& config, const Dataset& dataset,
+                            std::vector<MemorySummaryRow>& summary) {
     const std::string_view text(dataset.text);
     PreparedIndex prepared(text, config.checkpoint_spacing);
     const std::vector<QuerySet> query_sets = make_query_sets(config, text, prepared);
 
-    std::unique_ptr<fm_index::FMIndex> full_index;
+    print_dataset_title(dataset, 151);
+    std::cout << "Measured heap memory - construction\n";
+    print_rule('-', 151);
+    std::cout << std::left << std::setw(18) << "Component" << std::right
+              << std::setw(10) << "Pattern B"
+              << std::setw(15) << "Hit class"
+              << std::setw(10) << "Distinct"
+              << std::setw(13) << "Hits/query"
+              << std::setw(13) << "Total hits"
+              << std::setw(18) << "Logical out [B]"
+              << std::setw(18) << "Retained [B]"
+              << std::setw(18) << "Temporary [B]"
+              << std::setw(18) << "Peak extra [B]" << '\n';
+    print_rule('-', 151);
+
+    std::optional<fm_index::FMIndex> full_index;
     MemoryResult result = measure_memory(
-        [&] { full_index = std::make_unique<fm_index::FMIndex>(text, config.checkpoint_spacing); },
+        [&] { full_index.emplace(text, config.checkpoint_spacing); },
         [] { return std::size_t{0}; });
-    result.logical_result = result.retained_heap;
-    print_memory_row(dataset, "FM-index", "-", "-", "-", 0, result);
+    result.logical_result = result.retained_heap + sizeof(fm_index::FMIndex);
+    print_memory_row(summary, dataset, "FM-index", "-", "-", "-", "-", "-", result, false);
     full_index.reset();
 
     std::vector<std::size_t> suffix_array;
     result = measure_memory([&] { suffix_array = fm_index::build_suffix_array(text); },
                             [&] { return suffix_array.size() * sizeof(std::size_t); });
-    print_memory_row(dataset, "suffix-array", "-", "-", "-", 0, result);
+    print_memory_row(
+        summary, dataset, "suffix-array", "-", "-", "-", "-", "-", result, false);
     std::vector<std::size_t>{}.swap(suffix_array);
 
     std::vector<fm_index::BwtSymbol> bwt;
     result = measure_memory([&] { bwt = fm_index::build_bwt(text, prepared.suffix_array); },
                             [&] { return bwt.size() * sizeof(fm_index::BwtSymbol); });
-    print_memory_row(dataset, "BWT", "-", "-", "-", 0, result);
+    print_memory_row(summary, dataset, "BWT", "-", "-", "-", "-", "-", result, false);
     std::vector<fm_index::BwtSymbol>{}.swap(bwt);
 
     fm_index::CTable c_table{};
     result = measure_memory([&] { c_table = fm_index::build_c_table(prepared.bwt); },
                             [&] { return sizeof(c_table); });
     consume(c_table.back());
-    print_memory_row(dataset, "C-table", "-", "-", "-", 0, result);
+    print_memory_row(summary, dataset, "C-table", "-", "-", "-", "-", "-", result, false);
 
-    std::unique_ptr<fm_index::CheckpointRank> rank;
+    std::optional<fm_index::CheckpointRank> rank;
     result = measure_memory(
-        [&] { rank = std::make_unique<fm_index::CheckpointRank>(prepared.bwt,
-                                                                 config.checkpoint_spacing); },
+        [&] { rank.emplace(prepared.bwt, config.checkpoint_spacing); },
         [] { return std::size_t{0}; });
-    result.logical_result = result.retained_heap;
-    print_memory_row(dataset, "checkpoint-rank", "-", "-", "-", 0, result);
+    result.logical_result = result.retained_heap + sizeof(fm_index::CheckpointRank);
+    print_memory_row(
+        summary, dataset, "checkpoint-rank", "-", "-", "-", "-", "-", result, false);
     rank.reset();
 
+    print_rule('-', 151);
+    std::cout << "\nMeasured heap memory - queries (maximum per hit-class group)\n";
+    print_rule('-', 151);
+    std::cout << std::left << std::setw(18) << "Operation" << std::right
+              << std::setw(10) << "Pattern B"
+              << std::setw(15) << "Hit class"
+              << std::setw(10) << "Distinct"
+              << std::setw(13) << "Hits/query"
+              << std::setw(13) << "Total hits"
+              << std::setw(18) << "Logical out [B]"
+              << std::setw(18) << "Retained [B]"
+              << std::setw(18) << "Temporary [B]"
+              << std::setw(18) << "Peak extra [B]" << '\n';
+    print_rule('-', 151);
+
     const fm_index::FMIndex public_index(text, config.checkpoint_spacing);
-    for (const QuerySet& queries : query_sets) {
-        const std::string pattern_size = std::to_string(queries.pattern_size);
-        const std::string distinct = std::to_string(queries.queries.size());
-        const std::string profile = hit_profile(queries);
-        const std::size_t matches = total_matches(queries);
+    for (const QuerySet& query_set : query_sets) {
+        for (const QueryGroup& group : make_query_groups(query_set)) {
+            const std::string pattern_size = std::to_string(group.pattern_size);
+            const std::string distinct = std::to_string(group.queries.size());
+            const std::string matches = matches_per_query(group);
+            const std::string total = std::to_string(group.total_matches);
 
-        result = maximum_query_memory(queries, [&](const Query& query) {
-            fm_index::SearchInterval interval{};
-            return measure_memory(
-                [&] { interval = fm_index::backward_search(query.pattern,
-                                                            prepared.c_table, prepared.rank); },
-                [&] { consume(interval.size()); return sizeof(interval); });
-        });
-        print_memory_row(dataset, "backward-search", pattern_size, distinct, profile, matches, result);
+            result = maximum_query_memory(group, [&](const Query& query) {
+                fm_index::SearchInterval interval{};
+                return measure_memory(
+                    [&] { interval = fm_index::backward_search(
+                              query.pattern, prepared.c_table, prepared.rank); },
+                    [&] { consume(interval.size()); return sizeof(interval); });
+            });
+            print_memory_row(summary, dataset, "backward-search", pattern_size,
+                group.name, distinct, matches, total, result, true);
 
-        result = maximum_query_memory(queries, [&](const Query& query) {
-            std::vector<std::size_t> positions;
-            const MemoryResult current = measure_memory(
-                [&] { positions = fm_index::locate(prepared.suffix_array, query.interval); },
-                [&] { return positions.size() * sizeof(std::size_t); });
-            consume(positions.size());
-            return current;
-        });
-        print_memory_row(dataset, "extract+sort", pattern_size, distinct, profile, matches, result);
+            result = maximum_query_memory(group, [&](const Query& query) {
+                std::vector<std::size_t> positions;
+                const MemoryResult current = measure_memory(
+                    [&] { positions = fm_index::locate(
+                              prepared.suffix_array, query.interval); },
+                    [&] { return positions.size() * sizeof(std::size_t); });
+                consume(positions.size());
+                return current;
+            });
+            print_memory_row(summary, dataset, "extract+sort", pattern_size,
+                group.name, distinct, matches, total, result, true);
 
-        result = maximum_query_memory(queries, [&](const Query& query) {
-            std::size_t count = 0;
-            return measure_memory([&] { count = public_index.count(query.pattern); },
-                                  [&] { consume(count); return sizeof(count); });
-        });
-        print_memory_row(dataset, "count()", pattern_size, distinct, profile, matches, result);
+            result = maximum_query_memory(group, [&](const Query& query) {
+                std::size_t count = 0;
+                return measure_memory([&] { count = public_index.count(query.pattern); },
+                                      [&] { consume(count); return sizeof(count); });
+            });
+            print_memory_row(summary, dataset, "count()", pattern_size,
+                group.name, distinct, matches, total, result, true);
 
-        result = maximum_query_memory(queries, [&](const Query& query) {
-            std::vector<std::size_t> positions;
-            const MemoryResult current = measure_memory(
-                [&] { positions = public_index.locate(query.pattern); },
-                [&] { return positions.size() * sizeof(std::size_t); });
-            consume(positions.size());
-            return current;
+            result = maximum_query_memory(group, [&](const Query& query) {
+                std::vector<std::size_t> positions;
+                const MemoryResult current = measure_memory(
+                    [&] { positions = public_index.locate(query.pattern); },
+                    [&] { return positions.size() * sizeof(std::size_t); });
+                consume(positions.size());
+                return current;
+            });
+            print_memory_row(summary, dataset, "locate()", pattern_size,
+                group.name, distinct, matches, total, result, true);
+        }
+    }
+    print_rule('-', 151);
+}
+
+void print_memory_comparison_summary(const std::vector<MemorySummaryRow>& summary) {
+    std::cout << "\n\nFINAL MEMORY SUMMARY BY INPUT CLASS\n"
+              << "All values are bytes; compare rows with identical input fields.\n";
+    for (std::string_view dataset : {"random", "natural", "repetitive"}) {
+        const bool present = std::any_of(summary.begin(), summary.end(), [&](const auto& row) {
+            return row.dataset == dataset;
         });
-        print_memory_row(dataset, "locate()", pattern_size, distinct, profile, matches, result);
+        if (!present) continue;
+
+        std::cout << '\n';
+        print_rule('=', 151);
+        std::cout << "Input class: " << dataset << '\n';
+        print_rule('=', 151);
+        std::cout << std::left << std::setw(18) << "Operation" << std::right
+                  << std::setw(10) << "Text B" << std::setw(10) << "Pattern B"
+                  << std::setw(15) << "Hit class" << std::setw(13) << "Hits/query"
+                  << std::setw(10) << "Distinct" << std::setw(18) << "Logical out"
+                  << std::setw(18) << "Retained heap" << std::setw(18) << "Temporary"
+                  << std::setw(18) << "Peak extra" << '\n';
+        print_rule('-', 151);
+        for (const MemorySummaryRow& row : summary) {
+            if (row.dataset != dataset) continue;
+            std::cout << std::left << std::setw(18) << row.operation << std::right
+                      << std::setw(10) << row.text_size << std::setw(10) << row.pattern_size
+                      << std::setw(15) << row.hit_class << std::setw(13) << row.matches
+                      << std::setw(10) << row.distinct
+                      << std::setw(18) << row.result.logical_result
+                      << std::setw(18) << row.result.retained_heap
+                      << std::setw(18) << row.result.temporary_heap
+                      << std::setw(18) << row.result.peak_extra_heap << '\n';
+        }
+        print_rule('-', 151);
     }
 }
 
@@ -468,19 +741,20 @@ void run_memory(const Config& config) {
     std::cout << "Sequential FM-index benchmark: measured heap memory\n"
               << "Allocation tracker: enabled; no execution times are measured in this process.\n"
               << "Existing inputs are excluded; retained output and temporary peak are separate.\n"
-              << "For opaque FM-index/rank objects, logical result bytes equal their retained heap bytes.\n"
-              << "Query rows are maxima across the displayed distinct-query set.\n"
+              << "For FM-index/rank, logical output includes the object plus its retained heap.\n"
+              << "Query rows are maxima within each displayed hit-class group.\n"
+              << "Generated datasets and query sets are deterministic for repeatable comparisons.\n"
               << "Heap bytes exclude stack/static storage, process RAM and allocator overhead.\n"
-              << "Hit profile means distinct queries with 0/1/2-16/>16 matches.\n\n"
-              << "data\ttext_B\tcomponent\tpattern_B\tdistinct_queries\thits_0/1/few/many\t"
-                 "matches_per_set\tlogical_result_B\tretained_heap_B\ttemporary_heap_B\tpeak_extra_heap_B\n";
+              << "Queries are reported separately for 0, 1, 2-16 and >16 matches.\n";
+    std::vector<MemorySummaryRow> summary;
     for (std::size_t size = config.min_text_size;;) {
         const auto datasets = make_datasets(config, size);
-        for (const Dataset& dataset : datasets) run_memory_for_dataset(config, dataset);
+        for (const Dataset& dataset : datasets) run_memory_for_dataset(config, dataset, summary);
         if (size >= config.max_text_size) break;
         size = size > std::numeric_limits<std::size_t>::max() / 2
             ? config.max_text_size : std::min(config.max_text_size, size * 2);
     }
+    print_memory_comparison_summary(summary);
 }
 
 #endif
