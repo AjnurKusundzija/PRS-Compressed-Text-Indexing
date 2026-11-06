@@ -24,8 +24,19 @@ function(enable_project_warnings target)
 endfunction()
 enable_project_warnings(fm_index)
 
+add_library(document_input
+    src/document_input/txt_reader.cpp
+    src/document_input/text_normalization.cpp
+    src/document_input/document_loader.cpp
+)
+target_include_directories(document_input PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+enable_project_warnings(document_input)
+
 add_executable(fm_index_cli app/main.cpp)
-target_link_libraries(fm_index_cli PRIVATE fm_index)
+target_link_libraries(fm_index_cli PRIVATE fm_index document_input)
+if(WIN32)
+    target_link_libraries(fm_index_cli PRIVATE shell32)
+endif()
 enable_project_warnings(fm_index_cli)
 
 # Performance measurements are kept in a separate executable so benchmarking
@@ -47,6 +58,14 @@ enable_project_warnings(fm_index_benchmark)
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(document_input_tests tests/document_input_tests.cpp)
+    target_link_libraries(document_input_tests PRIVATE document_input fm_index)
+    enable_project_warnings(document_input_tests)
+    add_test(NAME document_input COMMAND document_input_tests)
+    add_test(NAME document_cli COMMAND "${CMAKE_COMMAND}"
+        "-DCLI=$<TARGET_FILE:fm_index_cli>"
+        "-DTEST_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/document_cli_tests"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/document_cli_tests.cmake")
     add_executable(suffix_array_tests tests/suffix_array_tests.cpp)
     target_link_libraries(suffix_array_tests PRIVATE fm_index)
     enable_project_warnings(suffix_array_tests)

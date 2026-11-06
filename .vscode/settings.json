@@ -1,15 +1,15 @@
 {
-  "cmake.cmakePath": "C:/msys64/ucrt64/bin/cmake.exe",
+  "cmake.cmakePath": "C:/Strawberry/c/bin/cmake.exe",
   "cmake.useCMakePresets": "always",
   "cmake.configureOnOpen": true,
   "cmake.environment": {
-    "PATH": "C:/msys64/ucrt64/bin;${env:PATH}"
+    "PATH": "C:/Strawberry/c/bin;${env:PATH}"
   },
   "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
-  "C_Cpp.default.compilerPath": "C:/msys64/ucrt64/bin/g++.exe",
+  "C_Cpp.default.compilerPath": "C:/Strawberry/c/bin/g++.exe",
   "C_Cpp.default.cppStandard": "c++17",
   "C_Cpp.default.includePath": ["${workspaceFolder}/include"],
   "terminal.integrated.env.windows": {
-    "PATH": "C:/msys64/ucrt64/bin;${env:PATH}"
+    "PATH": "C:/Strawberry/c/bin;${env:PATH}"
   }
 }

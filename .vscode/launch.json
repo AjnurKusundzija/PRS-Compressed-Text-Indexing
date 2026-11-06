@@ -2,6 +2,23 @@
   "version": "0.2.0",
   "configurations": [
     {
+      "name": "PRS: TXT fajl (Debug)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/debug/fm_index_cli.exe",
+      "args": ["--file", "${input:txtPath}"],
+      "cwd": "${workspaceFolder}",
+      "stopAtEntry": false,
+      "externalConsole": false,
+      "MIMode": "gdb",
+      "miDebuggerPath": "C:/Strawberry/c/bin/gdb.exe",
+      "environment": [
+        { "name": "PATH", "value": "C:/Strawberry/c/bin;${env:PATH}" }
+      ],
+      "preLaunchTask": "PRS: Build Debug",
+      "internalConsoleOptions": "neverOpen"
+    },
+    {
       "name": "PRS: FM-index (Debug)",
       "type": "cppdbg",
       "request": "launch",
@@ -11,15 +28,23 @@
       "stopAtEntry": false,
       "externalConsole": false,
       "MIMode": "gdb",
-      "miDebuggerPath": "C:/msys64/ucrt64/bin/gdb.exe",
+      "miDebuggerPath": "C:/Strawberry/c/bin/gdb.exe",
       "environment": [
         {
           "name": "PATH",
-          "value": "C:/msys64/ucrt64/bin;${env:PATH}"
+          "value": "C:/Strawberry/c/bin;${env:PATH}"
         }
       ],
       "preLaunchTask": "PRS: Build Debug",
       "internalConsoleOptions": "neverOpen"
+    }
+  ],
+  "inputs": [
+    {
+      "id": "txtPath",
+      "type": "promptString",
+      "description": "Putanja UTF-8 TXT fajla (bez navodnika)",
+      "default": "examples/primjer.txt"
     }
   ]
 }
