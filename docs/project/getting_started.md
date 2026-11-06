@@ -168,10 +168,13 @@ Za mjerenje performansi koristite Release izvršni program:
 
 ```powershell
 .\build\release\fm_index_benchmark.exe
+.\build\release\fm_index_memory_benchmark.exe
 ```
 
-Pokrenite `.\build\release\fm_index_benchmark.exe --help` za opcije veličine
-ulaza, broja zagrijavanja i ponavljanja. Benchmark je zaseban od interaktivnog
+Prvi program mjeri isključivo vrijeme sa standardnim alokatorom, a drugi
+isključivo C++ heap memoriju s uključenim praćenjem alokacija. Pokrenite bilo
+koji od njih s `--help` za opcije veličine i vrste ulaza, dužine obrazaca,
+broja upita, zagrijavanja i ponavljanja. Benchmarki su zasebni od interaktivnog
 `fm_index_cli.exe`, pa mjerenje ne mijenja njegov način rada.
 
 ## Šta ide u Git?

@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -14,9 +15,13 @@ namespace benchmark {
 struct Config {
     std::size_t min_text_size = 1U << 10;
     std::size_t max_text_size = 1U << 18;
-    std::size_t pattern_size = 32;
+    std::vector<std::size_t> pattern_sizes{4, 16, 32, 128};
     std::size_t checkpoint_spacing = 256;
-    std::size_t queries_per_run = 1'000;
+    // Zero selects an automatically calibrated batch. A positive value is a
+    // caller-requested lower bound, useful for reproducible fixed workloads.
+    std::size_t queries_per_run = 0;
+    double minimum_batch_seconds = 0.01;
+    std::string data_kind = "all";
     int warmups = 1;
     int repeats = 7;
 };

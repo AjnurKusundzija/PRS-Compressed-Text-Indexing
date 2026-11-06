@@ -41,10 +41,10 @@ Indeks radi nad bajtovima: pozicije su nulte bajtne pozicije, a UTF-8 se
 pretražuje bez normalizacije i zanemarivanja velikih slova. Prazan obrazac
 se odbija. Konzola trenutno prima jedan red teksta i jedan red po obrascu.
 Zadržava se puni SA; potpuno kompresovana reprezentacija ostaje za naredne
-korake. Mjerenja su dostupna kroz poseban `fm_index_benchmark` program. Nema
+korake. Mjerenja su dostupna kroz odvojene programe za vrijeme i memoriju. Nema
 OpenMP-a, CUDA-e niti drugih niti.
 
-## Mjerenje vremenske i memorijske složenosti
+## Mjerenje vremena i heap memorije
 
 Benchmark je odvojen od postojeće konzolne aplikacije i serijske implementacije.
 Za realne rezultate izgradite i pokrenite **Release** varijantu:
@@ -54,12 +54,18 @@ $env:Path = "C:\msys64\ucrt64\bin;" + $env:Path
 cmake --preset release
 cmake --build --preset release
 .\build\release\fm_index_benchmark.exe
+.\build\release\fm_index_memory_benchmark.exe
 ```
 
-Program koristi `std::chrono::steady_clock`, jedno zagrijavanje i sedam
-ponavljanja, a ispisuje median i minimum za izgradnju indeksa, `count()` i
-`locate()`. Rezultat svake operacije se koristi da je optimizator ne ukloni.
-Za svaku veličinu teksta ispisuju se i vršna memorija izgradnje, memorija koju
-izgrađeni indeks zadržava te dodatne alokacije upita. To su stvarne C++ heap
-alokacije; stack, statička memorija i interni overhead sistemskog alokatora nisu
-uključeni. Opcija `--help` prikazuje podešavanje raspona i broja ponavljanja.
+Vrijeme i memorija namjerno se mjere u odvojenim procesima. Program
+`fm_index_benchmark` koristi standardni alokator i `std::chrono::steady_clock`,
+dok `fm_index_memory_benchmark` uključuje praćenje alokacija i ne izvodi
+vremenska mjerenja. Oba zadržavaju ukupnu izgradnju javnog `FMIndex` interfejsa,
+a dodatno prikazuju SA, BWT, C tabelu, checkpoint rank, backward search i
+izdvajanje/sortiranje pozicija.
+
+Podrazumijevani ulazi obuhvataju nasumični, prirodni i repetitivni tekst te
+različite postojeće i nepostojeće obrasce dužina 4, 16, 32 i 128 bajtova.
+Kratki upiti se mjere u kalibrisanim serijama i prikazuju u µs/upit. Memorijski
+izlaz razlikuje zadržani rezultat, privremeni heap i vršni dodatni heap; ne
+predstavlja ukupan RAM procesa. Opcija `--help` prikazuje sve postavke.

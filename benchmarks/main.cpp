@@ -1,11 +1,13 @@
 #include "benchmark_runner.hpp"
 
+#include <cmath>
 #include <cstddef>
 #include <exception>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -35,14 +37,47 @@ int parse_int(const char* option, const char* value) {
     return static_cast<int>(parsed);
 }
 
+std::vector<std::size_t> parse_sizes(const char* option, const char* value) {
+    std::vector<std::size_t> sizes;
+    const std::string list(value);
+    std::size_t begin = 0;
+    while (begin <= list.size()) {
+        const std::size_t comma = list.find(',', begin);
+        const std::string item = list.substr(begin, comma - begin);
+        sizes.push_back(parse_size(option, item.c_str()));
+        if (comma == std::string::npos) {
+            break;
+        }
+        begin = comma + 1;
+    }
+    return sizes;
+}
+
+double parse_positive_double(const char* option, const char* value) {
+    try {
+        std::size_t consumed = 0;
+        const std::string text(value);
+        const double parsed = std::stod(text, &consumed);
+        if (consumed != text.size() || !(parsed > 0.0) || !std::isfinite(parsed)) {
+            throw std::invalid_argument("value must be positive");
+        }
+        return parsed;
+    } catch (const std::exception&) {
+        throw std::invalid_argument(std::string("Invalid value for ") + option + ": " + value);
+    }
+}
+
 void print_help(const char* program) {
     std::cout
         << "Usage: " << program << " [options]\n"
         << "  --min N          Smallest text in bytes (default 1024)\n"
         << "  --max N          Largest text in bytes (default 262144)\n"
-        << "  --pattern N      Pattern length in bytes (default 32)\n"
+        << "  --patterns LIST  Comma-separated pattern lengths (default 4,16,32,128)\n"
+        << "  --pattern N      One pattern length (backward-compatible alias)\n"
+        << "  --data KIND      random, natural, repetitive or all (default all)\n"
         << "  --checkpoint N   Rank checkpoint spacing (default 256)\n"
-        << "  --queries N      count() calls per timed run (default 1000)\n"
+        << "  --queries N      Lower bound per timed batch (default 0 = automatic)\n"
+        << "  --min-batch-ms N Minimum timed query-batch duration (default 10)\n"
         << "  --warmups N      Untimed warmup runs (default 1)\n"
         << "  --repeats N      Timed runs used for median (default 7)\n"
         << "  --help            Show this message\n";
@@ -68,11 +103,17 @@ int main(int argc, char* argv[]) {
             } else if (option == "--max") {
                 config.max_text_size = parse_size(argv[i - 1], value);
             } else if (option == "--pattern") {
-                config.pattern_size = parse_size(argv[i - 1], value);
+                config.pattern_sizes = {parse_size(argv[i - 1], value)};
+            } else if (option == "--patterns") {
+                config.pattern_sizes = parse_sizes(argv[i - 1], value);
+            } else if (option == "--data") {
+                config.data_kind = value;
             } else if (option == "--checkpoint") {
                 config.checkpoint_spacing = parse_size(argv[i - 1], value);
             } else if (option == "--queries") {
                 config.queries_per_run = parse_size(argv[i - 1], value);
+            } else if (option == "--min-batch-ms") {
+                config.minimum_batch_seconds = parse_positive_double(argv[i - 1], value) / 1e3;
             } else if (option == "--warmups") {
                 config.warmups = parse_int(argv[i - 1], value);
             } else if (option == "--repeats") {
