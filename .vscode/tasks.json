@@ -4,12 +4,12 @@
     {
       "label": "PRS: Configure Debug",
       "type": "process",
-      "command": "C:/Strawberry/c/bin/cmake.exe",
+      "command": "C:/msys64/ucrt64/bin/cmake.exe",
       "args": ["--preset", "debug"],
       "options": {
         "cwd": "${workspaceFolder}",
         "env": {
-          "PATH": "C:/Strawberry/c/bin;${env:PATH}"
+          "PATH": "C:/msys64/ucrt64/bin;${env:PATH}"
         }
       },
       "problemMatcher": []
@@ -17,12 +17,12 @@
     {
       "label": "PRS: Build Debug",
       "type": "process",
-      "command": "C:/Strawberry/c/bin/cmake.exe",
+      "command": "C:/msys64/ucrt64/bin/cmake.exe",
       "args": ["--build", "--preset", "debug"],
       "options": {
         "cwd": "${workspaceFolder}",
         "env": {
-          "PATH": "C:/Strawberry/c/bin;${env:PATH}"
+          "PATH": "C:/msys64/ucrt64/bin;${env:PATH}"
         }
       },
       "dependsOn": "PRS: Configure Debug",

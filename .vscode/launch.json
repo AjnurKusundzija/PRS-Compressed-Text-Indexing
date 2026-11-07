@@ -11,9 +11,9 @@
       "stopAtEntry": false,
       "externalConsole": false,
       "MIMode": "gdb",
-      "miDebuggerPath": "C:/Strawberry/c/bin/gdb.exe",
+      "miDebuggerPath": "C:/msys64/ucrt64/bin/gdb.exe",
       "environment": [
-        { "name": "PATH", "value": "C:/Strawberry/c/bin;${env:PATH}" }
+        { "name": "PATH", "value": "C:/msys64/ucrt64/bin;${env:PATH}" }
       ],
       "preLaunchTask": "PRS: Build Debug",
       "internalConsoleOptions": "neverOpen"
@@ -28,11 +28,11 @@
       "stopAtEntry": false,
       "externalConsole": false,
       "MIMode": "gdb",
-      "miDebuggerPath": "C:/Strawberry/c/bin/gdb.exe",
+      "miDebuggerPath": "C:/msys64/ucrt64/bin/gdb.exe",
       "environment": [
         {
           "name": "PATH",
-          "value": "C:/Strawberry/c/bin;${env:PATH}"
+          "value": "C:/msys64/ucrt64/bin;${env:PATH}"
         }
       ],
       "preLaunchTask": "PRS: Build Debug",
