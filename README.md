@@ -6,6 +6,9 @@ sortiranih početnih pozicija, uključujući preklapanja.
 
 ## Kako pokrenuti?
 
+Za ucitavanje cijelog UTF-8 TXT-a: `fm_index_cli --file "putanja.txt"`.
+Primjer i pravila: [TXT ulaz](docs/project/txt_input.md).
+
 Pratiti [uputstvo od kloniranja do pokretanja](docs/project/getting_started.md).
 Obuhvata pripremu alata, pokretanje dugmetom u VS Code-u i komandama u
 PowerShellu, te objašnjenje Debug i Release varijanti.
@@ -39,7 +42,7 @@ prijedlozi za nastavak nalaze se u [pregledu implementacije](docs/project/implem
 
 Indeks radi nad bajtovima: pozicije su nulte bajtne pozicije, a UTF-8 se
 pretražuje bez normalizacije i zanemarivanja velikih slova. Prazan obrazac
-se odbija. Konzola trenutno prima jedan red teksta i jedan red po obrascu.
+se odbija. Konzola prima jedan red teksta ili cijeli TXT preko `--file`, i jedan red po obrascu.
 Zadržava se puni SA; potpuno kompresovana reprezentacija ostaje za naredne
 korake. Mjerenja su dostupna kroz odvojene programe za vrijeme i memoriju. Nema
 OpenMP-a, CUDA-e niti drugih niti.
