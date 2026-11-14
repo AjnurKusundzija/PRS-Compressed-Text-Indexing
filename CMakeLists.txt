@@ -47,27 +47,15 @@ set(BENCHMARK_SOURCES
     benchmarks/main.cpp
 )
 
-# Timing deliberately uses the normal allocator.  Memory is measured by a
-# separate executable so allocation bookkeeping cannot distort timing results.
-add_executable(fm_index_benchmark ${BENCHMARK_SOURCES})
-target_include_directories(fm_index_benchmark PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks")
-target_link_libraries(fm_index_benchmark PRIVATE fm_index)
-enable_project_warnings(fm_index_benchmark)
-
-add_executable(fm_index_memory_benchmark ${BENCHMARK_SOURCES})
-target_include_directories(fm_index_memory_benchmark PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks")
-target_link_libraries(fm_index_memory_benchmark PRIVATE fm_index)
-target_compile_definitions(fm_index_memory_benchmark PRIVATE
-    BENCHMARK_MEMORY_MODE=1
-    BENCHMARK_MEMORY_TRACKING=1
-)
-# MinGW's shared libstdc++ may allocate inside the DLL and deallocate in the
-# executable. A static C++ runtime keeps the memory benchmark's allocation
-# tracker on both sides of every C++ allocation.
+add_executable(benchmark ${BENCHMARK_SOURCES})
+target_include_directories(benchmark PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks")
+target_link_libraries(benchmark PRIVATE fm_index)
+target_compile_definitions(benchmark PRIVATE BENCHMARK_MEMORY_TRACKING=1)
+# Keep new and delete in the same runtime for heap accounting on MinGW.
 if(MINGW)
-    target_link_options(fm_index_memory_benchmark PRIVATE -static-libgcc -static-libstdc++)
+    target_link_options(benchmark PRIVATE -static-libgcc -static-libstdc++)
 endif()
-enable_project_warnings(fm_index_memory_benchmark)
+enable_project_warnings(benchmark)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -121,8 +109,7 @@ if(BUILD_TESTING)
     )
 
     add_test(NAME benchmark_cli COMMAND "${CMAKE_COMMAND}"
-        "-DTIMING=$<TARGET_FILE:fm_index_benchmark>"
-        "-DMEMORY=$<TARGET_FILE:fm_index_memory_benchmark>"
+        "-DTIMING=$<TARGET_FILE:benchmark>"
         "-DTEST_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/benchmark_tests"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/benchmark_tests.cmake"
     )

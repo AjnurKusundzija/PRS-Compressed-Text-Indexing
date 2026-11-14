@@ -18,7 +18,8 @@ std::string load_document(const std::filesystem::path& path, const LoadOptions& 
             value = static_cast<char>(value - 'A' + 'a');
         }
     }
-    if (extension != ".txt")  throw std::runtime_error("Unsupported document format; currently only .txt is supported");
+    if (extension != ".txt" && extension != ".fa" && extension != ".fasta" && extension != ".fna")
+        throw std::runtime_error("Unsupported document format; expected TXT or plain FASTA");
 
     auto text = detail::read_txt_bytes(path, options.max_text_bytes);
     detail::normalize_utf8_text(text);
