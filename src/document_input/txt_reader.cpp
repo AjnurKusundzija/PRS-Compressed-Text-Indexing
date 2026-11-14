@@ -18,7 +18,12 @@ std::string read_txt_bytes(const std::filesystem::path& path, std::size_t max_by
     
 
     std::string text;
-    std::array<char, 8192> buffer{};
+    const auto file_bytes = std::filesystem::file_size(path);
+    if (file_bytes > max_bytes || file_bytes > text.max_size()) {
+        throw std::runtime_error("TXT file exceeds the configured or addressable text size");
+    }
+    text.reserve(static_cast<std::size_t>(file_bytes));
+    std::array<char, 64 * 1024> buffer;
 
     while (true) {
         input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));

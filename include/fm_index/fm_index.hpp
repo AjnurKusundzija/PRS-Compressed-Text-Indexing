@@ -1,6 +1,7 @@
 #pragma once
 
 #include "fm_index/c_table.hpp"
+#include "fm_index/suffix_array.hpp"
 #include "fm_index/checkpoint_rank.hpp"
 
 #include <cstddef>
@@ -17,7 +18,8 @@ public:
     // The input text must remain valid only for the duration of this call.
     // checkpoint_spacing must be positive, otherwise throws invalid_argument
     // before constructing the SA. Allocation/size failures propagate.
-    explicit FMIndex(std::string_view text, std::size_t checkpoint_spacing = 256);
+    explicit FMIndex(std::string_view text, std::size_t checkpoint_spacing = 256,
+                     SortProgress progress = nullptr);
 
     // Query methods do not modify or rebuild the index. Empty patterns throw
     // invalid_argument; all other byte sequences (including NUL) are supported.
