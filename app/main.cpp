@@ -85,10 +85,7 @@ int main(int argc, char** argv) {
             }
         }
 
-        const auto show_round = [](std::size_t round, std::size_t maximum) {
-            std::cout << "Sortiranje: krug " << round << " (najvise " << maximum << ")." << std::endl;
-        };
-        const fm_index::FMIndex index(text, 256, file_mode ? +show_round : nullptr);
+        const fm_index::FMIndex index(text);
         // The index owns all query data; release the original text's buffer.
         std::string{}.swap(text);
         std::cout << "Indeks je izgradjen. Duzina teksta: " << index.size() << " bajtova.\n"
