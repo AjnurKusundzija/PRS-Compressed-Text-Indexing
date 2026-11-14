@@ -167,7 +167,8 @@ Provjere ostaju aktivne i u Release varijanti.
 Za mjerenje performansi koristite Release izvršni program:
 
 ```powershell
-.\build\release\benchmark.exe
+.\build\release\fm_index_benchmark.exe
+.\build\release\fm_index_memory_benchmark.exe
 ```
 
 Prvi program mjeri isključivo vrijeme sa standardnim alokatorom, a drugi
@@ -191,12 +192,12 @@ Zvanična dokumentacija: [MSYS2 priprema](https://www.msys2.org/),
 
 ## Osnovni i detaljni benchmark
 
-Za objedinjeni izvještaj koristite `.\build\release\benchmark.exe`. Ta jedna komanda
-prvo prikazuje ukupna mjerenja FM-indexa, a zatim
+Za objedinjeni izvještaj koristite `.\benchmark.ps1`. Ta jedna komanda
+priprema Release build i prvo prikazuje ukupna mjerenja FM-indexa, a zatim
 svaku komponentu s vremenom i memorijom. Brza proba:
-`.\build\release\benchmark.exe --min 1024 --max 4096 --pattern 4`.
+`.\benchmark.ps1 --min 1024 --max 4096 --pattern 4`.
 
-Ispis uključuje cijeli FM-index i pojedinačne komponente.
+Osnovni ispis fokusiran je na cijeli FM-index. Za komponente dodajte `--detailed`.
 Podrazumijevani vremenski prolaz koristi 1-16 MiB, 2 zagrijavanja i 10 mjerenja;
 za brzu provjeru dodajte `--min 1024 --max 4096 --pattern 4`.
 Stvarni korpus se zadaje opcijom `--text-file "C:\podaci\korpus.txt"`.

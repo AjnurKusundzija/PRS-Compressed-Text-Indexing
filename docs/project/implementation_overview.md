@@ -42,8 +42,9 @@ binarnim podacima i CLI testovima u Debug i Release buildu.
 
 ## Prijedlozi za nastavak
 
-1. **Mjerenja koristiti kao baseline:** `benchmark` u Release buildu
-   odvaja konstrukciju, `count` i `locate` od ispisa. Isti program prati heap memoriju.
+1. **Mjerenja koristiti kao baseline:** `fm_index_benchmark` u Release buildu
+   odvaja konstrukciju, `count` i `locate` od ispisa. Zasebni program
+   `fm_index_memory_benchmark` prati heap memoriju.
    Sljedeće je pokretanje nad stvarnim korpusima i čuvanje rezultata prije svake
    optimizacije.
 2. **Uporediti razmake kontrolnih tačaka**, npr. 64, 128, 256 i 512, da se izabere

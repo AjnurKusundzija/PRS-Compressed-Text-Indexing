@@ -16,11 +16,9 @@ Bez argumenata ostaje rucni unos jednog reda teksta. `--help` prikazuje opcije.
 Putanju s razmacima stavite u navodnike. Relativne putanje polaze od trenutnog
 radnog direktorija terminala.
 
-Podrzani su UTF-8 fajlovi s nastavcima `.txt`, `.fa`, `.fasta` i `.fna`,
-bez obzira na velika i mala slova. FASTA se cita kao tekst, ukljucujuci zaglavlja.
-Nema zadanog limita od 16 MiB. Za datoteke od vise GB koristite 64-bitni build
-i dovoljno RAM-a za cijeli tekst. Konstrukcija indeksa koristi dodatnu memoriju.
-U VS Code-u koristite Save with Encoding > UTF-8 ako dokument
+Podrzani su `.txt` i `.TXT` fajlovi u UTF-8 kodiranju, do 16 MiB izvornih
+bajtova. Granica nije ogranicenje ukupnog RAM-a: konstrukcija indeksa koristi
+vise memorije. U VS Code-u koristite Save with Encoding > UTF-8 ako dokument
 ima drugo kodiranje.
 
 Pocetni UTF-8 BOM se uklanja; CRLF i CR postaju LF. Razmaci i velika/mala slova

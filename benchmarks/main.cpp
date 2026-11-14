@@ -83,8 +83,7 @@ void print_help(const char* program) {
         << "  --detailed       Measure components and print diagnostic tables\n"
         << "  --text-file PATH Benchmark file prefixes instead of generated datasets\n"
         << "                    File must contain at least --max bytes; never repeated.\n"
-        << "  --report-tsv PATH Save detailed timing measurements\n"
-        << "  --memory-report-tsv PATH Save detailed heap measurements\n"
+        << "  --report-tsv PATH Save detailed measurements for the combined report\n"
         << "  --help            Show this message\n";
 }
 
@@ -121,9 +120,6 @@ int main(int argc, char* argv[]) {
                 config.text_file = value;
             } else if (option == "--report-tsv") {
                 config.report_tsv = value;
-                config.detailed = true;
-            } else if (option == "--memory-report-tsv") {
-                config.memory_report_tsv = value;
                 config.detailed = true;
             } else if (option == "--checkpoint") {
                 config.checkpoint_spacing = parse_size(argv[i - 1], value);

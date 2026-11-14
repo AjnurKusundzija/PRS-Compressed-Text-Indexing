@@ -15,8 +15,6 @@
 #include <cstdint>
 #include <iomanip>
 #include <fstream>
-#include <filesystem>
-#include <sstream>
 #include <iterator>
 #include <iostream>
 #include <limits>
@@ -198,6 +196,7 @@ std::vector<QuerySet> make_query_sets(
     return sets;
 }
 
+#ifndef BENCHMARK_MEMORY_MODE
 std::vector<QuerySet> make_public_query_sets(const Config& config, std::string_view text,
                                               const fm_index::FMIndex& index) {
     std::vector<QuerySet> sets;
@@ -212,6 +211,7 @@ std::vector<QuerySet> make_public_query_sets(const Config& config, std::string_v
     }
     return sets;
 }
+#endif
 
 std::vector<QueryGroup> make_query_groups(const QuerySet& set) {
     std::vector<QueryGroup> groups{
@@ -248,9 +248,11 @@ std::string matches_per_query(const QueryGroup& group) {
         std::to_string(group.maximum_matches);
 }
 
+#ifndef BENCHMARK_MEMORY_MODE
 double maximum_seconds(const Sample& sample) {
     return *std::max_element(sample.runs_seconds.begin(), sample.runs_seconds.end());
 }
+#endif
 
 void print_rule(char character = '-', std::size_t width = 134) {
     std::cout << std::string(width, character) << '\n';
@@ -263,6 +265,7 @@ void print_dataset_title(const Dataset& dataset, std::size_t width = 134) {
     print_rule('=', width);
 }
 
+#ifndef BENCHMARK_MEMORY_MODE
 
 struct TimedBatch { Sample sample; std::size_t queries_per_run = 0; };
 
@@ -574,9 +577,9 @@ void run_compact_time(const Config& config, const Dataset& dataset) {
     }
 }
 
-std::vector<TimeSummaryRow> run_time(const Config& config) {
+void run_time(const Config& config) {
     std::cout << "Sequential FM-index benchmark: measured execution time\n"
-              << "Allocator: instrumented (heap tracking enabled); clock: steady_clock; warmups="
+              << "Allocator: standard (heap tracking disabled); clock: steady_clock; warmups="
               << config.warmups << ", repeats=" << config.repeats
               << ", minimum query batch=" << config.minimum_batch_seconds * 1e3 << " ms\n"
               << "Inputs and query sets are prepared before timed regions. Build-result destruction is untimed.\n"
@@ -608,9 +611,9 @@ std::vector<TimeSummaryRow> run_time(const Config& config) {
         }
     }
     if (config.detailed) print_time_comparison_summary(summary);
-    return summary;
 }
 
+#else
 
 std::size_t positive_difference(std::size_t high, std::size_t low) noexcept {
     return high >= low ? high - low : 0;
@@ -870,9 +873,9 @@ void run_compact_memory(const Config& config, const Dataset& dataset) {
     consume(index->size());
 }
 
-std::vector<MemorySummaryRow> run_memory(const Config& config) {
+void run_memory(const Config& config) {
     std::cout << "Sequential FM-index benchmark: measured heap memory\n"
-              << "Allocation tracker: enabled; memory measurement pass.\n"
+              << "Allocation tracker: enabled; no execution times are measured in this process.\n"
               << "Existing inputs are excluded; retained output and temporary peak are separate.\n"
               << "Heap bytes exclude stack/static storage, process RAM and allocator overhead.\n";
     if (config.detailed) {
@@ -897,8 +900,8 @@ std::vector<MemorySummaryRow> run_memory(const Config& config) {
         size = size > std::numeric_limits<std::size_t>::max() / 2
             ? config.max_text_size : std::min(config.max_text_size, size * 2);
     }
-    if (!config.memory_report_tsv.empty()) {
-        std::ofstream report(config.memory_report_tsv);
+    if (!config.report_tsv.empty()) {
+        std::ofstream report(config.report_tsv);
         report.exceptions(std::ios::failbit | std::ios::badbit);
         report << "Dataset\tTextBytes\tOperation\tPatternBytes\tHitClass\tHits\tDistinct\tRetainedBytes\tPeakBytes\tTemporaryBytes\tLogicalBytes\n";
         for (const auto& row : summary) {
@@ -912,82 +915,9 @@ std::vector<MemorySummaryRow> run_memory(const Config& config) {
         }
     }
     if (config.detailed) print_memory_comparison_summary(summary);
-    return summary;
 }
 
-
-using Cells = std::vector<std::string>;
-
-std::string decimal(double value) {
-    std::ostringstream out;
-    out << std::fixed << std::setprecision(3) << value;
-    return out.str();
-}
-
-void table(const Cells& header, const std::vector<Cells>& rows) {
-    std::vector<std::size_t> widths;
-    for (const auto& cell : header) widths.push_back(cell.size());
-    for (const auto& row : rows)
-        for (std::size_t i = 0; i < row.size(); ++i)
-            widths[i] = std::max(widths[i], row[i].size());
-    const auto border = [&] {
-        for (auto width : widths) std::cout << '+' << std::string(width + 2, '-');
-        std::cout << "+\n";
-    };
-    const auto line = [&](const Cells& cells) {
-        for (std::size_t i = 0; i < cells.size(); ++i)
-            std::cout << "| " << cells[i] << std::string(widths[i] - cells[i].size(), ' ') << ' ';
-        std::cout << "|\n";
-    };
-    border();
-    line(header);
-    border();
-    for (const auto& row : rows) line(row);
-    border();
-}
-
-void combined_tables(const std::vector<TimeSummaryRow>& times,
-                     const std::vector<MemorySummaryRow>& memory) {
-    std::cout << "\nFM-INDEX - TOTAL MEASUREMENTS\n";
-    for (std::string_view op : {"FM-index", "count()", "locate()", "suffix-array", "BWT",
-                                "C-table", "checkpoint-rank", "rank()", "backward-search", "extract+sort"}) {
-        if (op == "suffix-array") std::cout << "\nINDIVIDUAL ALGORITHMS\n";
-        std::cout << '\n' << op << '\n';
-        Cells header;
-        std::vector<Cells> rows;
-        for (const auto& t : times) {
-            if (t.operation != op) continue;
-            const auto it = std::find_if(memory.begin(), memory.end(), [&](const auto& m) {
-                return t.dataset == m.dataset && t.text_size == m.text_size && t.operation == m.operation &&
-                    t.query == m.query && (!t.query || (std::to_string(t.pattern_size) == m.pattern_size &&
-                                                       t.hit_class == m.hit_class));
-            });
-            if (it == memory.end()) throw std::logic_error("Missing heap measurement for " + t.operation);
-            if (header.empty()) {
-                header = {"Dataset", "Text (B)"};
-                if (t.query) header.insert(header.end(), {"Pattern (B)", "Hit class", "Hits/query", "Distinct", "Batch"});
-                const std::string unit = t.query ? " (us/query)" : " (ms)";
-                for (std::string label : {"Median", "Min", "Max"}) header.push_back(label + unit);
-                header.push_back(t.query ? "Retained (B)" : "Retained (MiB)");
-                header.push_back(t.query ? "Peak (B)" : "Peak (MiB)");
-                if (op == "FM-index") header.push_back("Index/text (B/B)");
-            }
-            Cells row{t.dataset, std::to_string(t.text_size)};
-            if (t.query) row.insert(row.end(), {std::to_string(t.pattern_size), t.hit_class, t.matches,
-                                                std::to_string(t.distinct), std::to_string(t.batch_size)});
-            row.insert(row.end(), {decimal(t.median), decimal(t.minimum), decimal(t.maximum)});
-            for (auto bytes : {it->result.retained_heap, it->result.peak_extra_heap})
-                row.push_back(t.query ? std::to_string(bytes) : decimal(static_cast<double>(bytes) / 1048576.0));
-            if (op == "FM-index")
-                row.push_back(decimal(static_cast<double>(it->result.retained_heap) / static_cast<double>(t.text_size)));
-            rows.push_back(std::move(row));
-        }
-        if (rows.empty()) std::cout << "No matching queries for this input.\n";
-        else table(header, rows);
-    }
-    std::cout << "Query heap values are maxima per hit group. Heap excludes stack and process overhead.\n";
-}
-
+#endif
 
 } // namespace
 
@@ -1023,7 +953,7 @@ int run(const Config& config) {
         }
         std::cout << "Corpus: " << config.text_file << " (exact prefixes, no repetition)\n";
     }
-    std::cout << "Mode: " << "combined"
+    std::cout << "Mode: " << (config.detailed ? "detailed" : "compact")
               << " | text bytes: " << config.min_text_size << ".." << config.max_text_size
               << " (doubling) | checkpoint: " << config.checkpoint_spacing << " | patterns:";
     for (auto length : config.pattern_sizes) std::cout << ' ' << length;
@@ -1032,31 +962,11 @@ int run(const Config& config) {
         const fm_index::FMIndex warmup_index("BANANA", config.checkpoint_spacing);
         consume(static_cast<std::uint64_t>(warmup_index.count("ANA")));
     }
-    Config report = config;
-    report.detailed = true;
-    const auto parent = std::filesystem::path("build") / "benchmark-results";
-    std::filesystem::create_directories(parent);
-    auto id = std::chrono::system_clock::now().time_since_epoch().count();
-    auto directory = parent / std::to_string(id);
-    while (!std::filesystem::create_directory(directory)) directory = parent / std::to_string(++id);
-    if (report.report_tsv.empty()) report.report_tsv = (directory / "time.tsv").string();
-    if (report.memory_report_tsv.empty()) report.memory_report_tsv = (directory / "memory.tsv").string();
-    std::ofstream log(directory / "benchmark.log");
-    if (!log) throw std::runtime_error("Cannot open benchmark log");
-    std::cout << "Measuring time and heap memory...\n" << std::flush;
-    std::vector<TimeSummaryRow> times;
-    std::vector<MemorySummaryRow> memory;
-    auto* console = std::cout.rdbuf(log.rdbuf());
-    try {
-        times = run_time(report);
-        memory = run_memory(report);
-    } catch (...) {
-        std::cout.rdbuf(console);
-        throw;
-    }
-    std::cout.rdbuf(console);
-    combined_tables(times, memory);
-    std::cout << "Raw measurements and configuration log: " << directory.string() << '\n';
+#ifdef BENCHMARK_MEMORY_MODE
+    run_memory(config);
+#else
+    run_time(config);
+#endif
     return 0;
 }
 

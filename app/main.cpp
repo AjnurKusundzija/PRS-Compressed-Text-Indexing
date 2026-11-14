@@ -45,18 +45,16 @@ int main(int argc, char** argv) {
     try {
         const auto arguments = command_arguments(argc, argv);
         if (arguments.size() == 2 && arguments[1] == "--help") {
-            std::cout << "Usage: fm_index_cli [--file PATH | --load-only PATH]\n"
+            std::cout << "Usage: fm_index_cli [--file PATH]\n"
                          "No arguments: enter one line of text interactively.\n"
-                         "--file PATH: load UTF-8 text (.txt, .fa, .fasta, .fna).\n"
-                         "--load-only PATH: load the document, print its normalized size and exit.\n"
+                         "--file PATH: load a complete UTF-8 TXT (maximum 16 MiB).\n"
                          "Enter search patterns after the index is built.\n"
                          "Positions are zero-based byte offsets after BOM/newline normalization.\n";
             return 0;
         }
-        const bool load_only = arguments.size() == 3 && arguments[1] == "--load-only";
-        const bool file_mode = load_only || (arguments.size() == 3 && arguments[1] == "--file");
+        const bool file_mode = arguments.size() == 3 && arguments[1] == "--file";
         if (arguments.size() != 1 && (!file_mode || arguments[2].empty())) {
-            throw std::invalid_argument("Usage: fm_index_cli [--file PATH | --load-only PATH]; see --help");
+            throw std::invalid_argument("Usage: fm_index_cli [--file PATH]; see --help");
         }
 
         std::string text;
@@ -67,12 +65,7 @@ int main(int argc, char** argv) {
             SetConsoleOutputCP(CP_UTF8);
 #endif
             text = document_input::load_document(std::filesystem::u8path(arguments[2]));
-            if (load_only) {
-                std::cout << "Duzina ucitanog teksta: " << text.size() << " bajtova.\n";
-                return 0;
-            }
-            std::cout << "Ucitan tekst: " << text.size() << " bajtova. Izgradnja FM-indeksa je u toku..."
-                      << std::endl;
+            std::cout << "TXT je ucitan. Pozicije se odnose na normalizovani UTF-8 tekst.\n";
         } else {
             std::cout << "FM-index: unesite tekst u jednom redu.\nTekst: ";
             if (!std::getline(std::cin, text)) {
@@ -85,10 +78,7 @@ int main(int argc, char** argv) {
             }
         }
 
-        const auto show_round = [](std::size_t round, std::size_t maximum) {
-            std::cout << "Sortiranje: krug " << round << " (najvise " << maximum << ")." << std::endl;
-        };
-        const fm_index::FMIndex index(text, 256, file_mode ? +show_round : nullptr);
+        const fm_index::FMIndex index(text);
         // The index owns all query data; release the original text's buffer.
         std::string{}.swap(text);
         std::cout << "Indeks je izgradjen. Duzina teksta: " << index.size() << " bajtova.\n"

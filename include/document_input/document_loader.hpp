@@ -2,14 +2,13 @@
 
 #include <cstddef>
 #include <filesystem>
-#include <limits>
 #include <string>
 
 namespace document_input {
 
 struct LoadOptions {
-    // Callers can set a smaller limit on raw bytes before normalization.
-    std::size_t max_text_bytes = (std::numeric_limits<std::size_t>::max)();
+    // Limit input text bytes before normalization, not total index memory. our limit 16 MiB
+    std::size_t max_text_bytes = 16U * 1024U * 1024U;
 };
 
 // Load a UTF-8 TXT document, removing an initial UTF-8 BOM and converting
