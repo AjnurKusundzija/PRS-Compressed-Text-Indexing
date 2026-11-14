@@ -22,8 +22,9 @@ SearchInterval backward_search(
             static_cast<unsigned char>(pattern[i - 1]) + 1U);
 
         // Extend matches of the processed pattern suffix by symbol on the left.
-        const std::size_t begin = c_table[symbol] + occ.rank(symbol, interval.begin);
-        const std::size_t end = c_table[symbol] + occ.rank(symbol, interval.end);
+        const auto ranks = occ.rank_pair(symbol, interval.begin, interval.end);
+        const std::size_t begin = c_table[symbol] + ranks.first;
+        const std::size_t end = c_table[symbol] + ranks.second;
         if (begin == end) {
             return {};
         }
