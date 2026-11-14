@@ -71,6 +71,10 @@ int main() {
             rejects<std::runtime_error>([&] { document_input::load_document(fixture.file); });
         }
         document_input::LoadOptions options;
+        fixture.file.replace_extension(".FASTA");
+        const std::string genome = ">sample\n" + std::string(16U * 1024U * 1024U, 'A');
+        fixture.write(genome);
+        require(document_input::load_document(fixture.file) == genome, "Large FASTA text changed");
         options.max_text_bytes = 4;
         fixture.write("ABCD");
         require(document_input::load_document(fixture.file, options) == "ABCD", "Exact limit");

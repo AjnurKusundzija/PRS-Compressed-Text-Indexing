@@ -6,7 +6,7 @@
 
 namespace fm_index {
 
-std::vector<std::size_t> build_suffix_array(std::string_view text) {
+std::vector<std::size_t> build_suffix_array(std::string_view text, SortProgress progress) {
     if (text.size() == std::numeric_limits<std::size_t>::max()) {
         throw std::length_error("Text is too large to append a sentinel");
     }
@@ -45,7 +45,13 @@ std::vector<std::size_t> build_suffix_array(std::string_view text) {
 
     std::vector<std::size_t> shifted(n);
     std::vector<std::size_t> next_ranks(n);
+    std::size_t maximum_rounds = 0;
+    if (progress) {
+        for (auto remaining = n - 1; remaining; remaining >>= 1) ++maximum_rounds;
+    }
+    std::size_t round = 0;
     for (std::size_t span = 1; span < n && classes < n;) {
+        if (progress) progress(++round, maximum_rounds);
         // Shifting the sorted cyclic starts orders the second half of each pair.
         // A stable counting sort by the first rank then orders the full pair.
         std::fill_n(counts.begin(), classes, std::size_t{0});

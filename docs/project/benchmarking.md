@@ -1,12 +1,10 @@
 # Mjerenje FM-indexa
 
-Koristite Release build. Vrijeme i heap memorija mjere se u odvojenim
-programima da praćenje alokacija ne utiče na vremenske rezultate.
+Koristite Release build. Vrijeme i heap memorija mjere se u istom programu. Praćenje alokacija dodaje trošak pri mjerenju vremena.
 
 ## Jedna komanda i objedinjeni izvještaj
 
-Pokrenite `./benchmark.ps1` iz PowerShella. Skripta priprema Release build,
-izvršava oba detaljna mjerenja sekvencijalno i povezuje rezultate prema vrsti
+Pokrenite `./build/release/benchmark.exe` iz PowerShella. Program izvršava oba detaljna mjerenja sekvencijalno i povezuje rezultate prema vrsti
 teksta, veličini, operaciji, dužini obrasca i klasi pogodaka.
 
 Redoslijed prikaza je:
@@ -24,27 +22,12 @@ Ukupna izgradnja sadrži i odnos B/B. Komponente su već uključene u ukupna
 mjerenja, pa ih ne treba ponovo sabirati. Za male ulaze vrijednosti u MiB
 mogu se zaokružiti na 0.000; tačni bajtovi ostaju u TSV datotekama.
 
-Za brzu provjeru: `./benchmark.ps1 --min 1024 --max 4096 --pattern 4`.
+Za brzu provjeru: `./build/release/benchmark.exe --min 1024 --max 4096 --pattern 4`.
 Opcije kao `--text-file`, `--data`, `--warmups` i `--repeats` prosljeđuju se
-programima. Ne treba dodavati `--detailed`: skripta automatski traži sve
-komponente. Prikaz nastaje nakon oba mjerenja. Izvorni TSV rezultati i logovi
+programu. Sve komponente mjere se automatski. Prikaz nastaje nakon oba mjerenja. Izvorni TSV rezultati i logovi
 s konfiguracijom ostaju u jedinstvenom direktoriju `build/benchmark-results/`.
 
-Sljedeće sekcije opisuju odvojeno pokretanje pojedinačnih `.exe` programa.
-
-## Osnovni prikaz
-
-`fm_index_benchmark` za svaku veličinu i vrstu teksta jednom prikazuje:
-
-- Ukupnu izgradnju FM-indexa: medijan, minimum i maksimum u ms.
-- `count()` i `locate()` jedan uz drugi: medijan, minimum i maksimum u µs/upit.
-- Dužinu obrasca, klasu pogodaka, broj pogodaka po obrascu, broj različitih
-  obrazaca i veličine mjerenih serija za count/locate.
-
-Ne grade se zasebni indeksi za mjerenje pojedinačnih komponenti u osnovnom
-režimu. Za provjeru upita pripremi se javni indeks izvan mjerenja upita.
-
-`fm_index_memory_benchmark` prikazuje jednu tabelu ukupne izgradnje indeksa:
+Tabela izgradnje prikazuje vrijeme i memoriju za svaku veličinu teksta.
 
 | Kolona | Značenje |
 |---|---|
@@ -59,7 +42,7 @@ reprezentaciju indeksa, koji trenutno zadržava puni suffix array.
 
 ## Detaljna analiza
 
-`--detailed` dodatno mjeri SA, BWT, C tabelu i checkpoint rank, kao i dijelove
+Program dodatno mjeri SA, BWT, C tabelu i checkpoint rank, kao i dijelove
 pretrage. Tada se prikazuju dijagnostičke tabele i završni pregled po vrsti
 teksta. Ukupno vrijeme FM-indexa mjeri se direktno; ne dobija se sabiranjem
 ostalih redova. Red `locate()` već uključuje backward search i izdvajanje/sortiranje.

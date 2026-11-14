@@ -11,11 +11,11 @@ namespace fm_index {
 namespace {
 
 std::vector<std::size_t> build_checked_suffix_array(
-    std::string_view text, std::size_t checkpoint_spacing) {
+    std::string_view text, std::size_t checkpoint_spacing, SortProgress progress) {
     if (checkpoint_spacing == 0) {
         throw std::invalid_argument("Checkpoint spacing must be positive");
     }
-    return build_suffix_array(text);
+    return build_suffix_array(text, progress);
 }
 
 // Keep BWT local until C has been built, then transfer its buffer into rank.
@@ -32,8 +32,8 @@ CheckpointRank build_rank(
 
 } // namespace
 
-FMIndex::FMIndex(std::string_view text, std::size_t checkpoint_spacing)
-    : suffix_array_(build_checked_suffix_array(text, checkpoint_spacing)),
+FMIndex::FMIndex(std::string_view text, std::size_t checkpoint_spacing, SortProgress progress)
+    : suffix_array_(build_checked_suffix_array(text, checkpoint_spacing, progress)),
       occ_(build_rank(text, suffix_array_, c_table_, checkpoint_spacing)) {
 }
 
