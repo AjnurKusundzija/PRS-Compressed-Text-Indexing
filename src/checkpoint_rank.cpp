@@ -5,6 +5,10 @@
 #include <stdexcept>
 #include <utility>
 
+#ifndef FM_INDEX_UNROLL_FACTOR
+#define FM_INDEX_UNROLL_FACTOR 1
+#endif
+
 // SSE2 is baseline on x86-64. MSVC does not define __SSE2__, so test its macros.
 #if defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
 #define FM_INDEX_USE_SSE2 1
@@ -24,6 +28,28 @@ static_assert(bwt_sentinel == 0 && bwt_alphabet_size == 257,
 constexpr std::uint8_t placeholder_byte = 255;
 constexpr BwtSymbol placeholder_symbol = 256;
 
+#if defined(FM_INDEX_USE_SSE2)
+inline __m128i equal_bytes(const std::uint8_t* data, __m128i needle) noexcept {
+    return _mm_cmpeq_epi8(
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(data)), needle);
+}
+
+#if FM_INDEX_UNROLL_FACTOR != 1
+inline void accumulate_four(
+    const std::uint8_t* data,
+    __m128i needle,
+    __m128i& acc0,
+    __m128i& acc1,
+    __m128i& acc2,
+    __m128i& acc3) noexcept {
+    acc0 = _mm_sub_epi8(acc0, equal_bytes(data, needle));
+    acc1 = _mm_sub_epi8(acc1, equal_bytes(data + 16, needle));
+    acc2 = _mm_sub_epi8(acc2, equal_bytes(data + 32, needle));
+    acc3 = _mm_sub_epi8(acc3, equal_bytes(data + 48, needle));
+}
+#endif
+#endif
+
 std::size_t count_equal(const std::uint8_t* data, std::size_t n, std::uint8_t value) noexcept {
 #if defined(FM_INDEX_USE_SSE2)
     if (n >= 16) {
@@ -35,6 +61,7 @@ std::size_t count_equal(const std::uint8_t* data, std::size_t n, std::uint8_t va
         // widen with SAD at least every 255 vectors.
         while (n - i >= 16) {
             const std::size_t vectors = std::min<std::size_t>((n - i) / 16, 255);
+#if FM_INDEX_UNROLL_FACTOR == 1
             __m128i acc = zero;
             for (std::size_t k = 0; k < vectors; ++k) {
                 const __m128i chunk = _mm_loadu_si128(
@@ -42,6 +69,36 @@ std::size_t count_equal(const std::uint8_t* data, std::size_t n, std::uint8_t va
                 acc = _mm_sub_epi8(acc, _mm_cmpeq_epi8(chunk, needle));
             }
             total = _mm_add_epi64(total, _mm_sad_epu8(acc, zero));
+#else
+            __m128i acc0 = zero;
+            __m128i acc1 = zero;
+            __m128i acc2 = zero;
+            __m128i acc3 = zero;
+            std::size_t k = 0;
+            for (; vectors - k >= FM_INDEX_UNROLL_FACTOR; k += FM_INDEX_UNROLL_FACTOR) {
+                const std::uint8_t* group = data + i + 16 * k;
+                accumulate_four(group, needle, acc0, acc1, acc2, acc3);
+                accumulate_four(group + 64, needle, acc0, acc1, acc2, acc3);
+                accumulate_four(group + 128, needle, acc0, acc1, acc2, acc3);
+                accumulate_four(group + 192, needle, acc0, acc1, acc2, acc3);
+#if FM_INDEX_UNROLL_FACTOR == 32
+                accumulate_four(group + 256, needle, acc0, acc1, acc2, acc3);
+                accumulate_four(group + 320, needle, acc0, acc1, acc2, acc3);
+                accumulate_four(group + 384, needle, acc0, acc1, acc2, acc3);
+                accumulate_four(group + 448, needle, acc0, acc1, acc2, acc3);
+#endif
+            }
+            for (; vectors - k >= 4; k += 4) {
+                accumulate_four(data + i + 16 * k, needle, acc0, acc1, acc2, acc3);
+            }
+            for (; k < vectors; ++k) {
+                acc0 = _mm_sub_epi8(acc0, equal_bytes(data + i + 16 * k, needle));
+            }
+            total = _mm_add_epi64(total, _mm_sad_epu8(acc0, zero));
+            total = _mm_add_epi64(total, _mm_sad_epu8(acc1, zero));
+            total = _mm_add_epi64(total, _mm_sad_epu8(acc2, zero));
+            total = _mm_add_epi64(total, _mm_sad_epu8(acc3, zero));
+#endif
             i += vectors * 16;
         }
         // Tail: re-read the last 16 bytes and mask out lanes already counted.
@@ -64,7 +121,46 @@ std::size_t count_equal(const std::uint8_t* data, std::size_t n, std::uint8_t va
     }
 #endif
     std::size_t result = 0;
-    for (std::size_t i = 0; i < n; ++i) {
+    std::size_t i = 0;
+#if FM_INDEX_UNROLL_FACTOR != 1
+    for (; n - i >= FM_INDEX_UNROLL_FACTOR; i += FM_INDEX_UNROLL_FACTOR) {
+        result += data[i] == value;
+        result += data[i + 1] == value;
+        result += data[i + 2] == value;
+        result += data[i + 3] == value;
+        result += data[i + 4] == value;
+        result += data[i + 5] == value;
+        result += data[i + 6] == value;
+        result += data[i + 7] == value;
+        result += data[i + 8] == value;
+        result += data[i + 9] == value;
+        result += data[i + 10] == value;
+        result += data[i + 11] == value;
+        result += data[i + 12] == value;
+        result += data[i + 13] == value;
+        result += data[i + 14] == value;
+        result += data[i + 15] == value;
+#if FM_INDEX_UNROLL_FACTOR == 32
+        result += data[i + 16] == value;
+        result += data[i + 17] == value;
+        result += data[i + 18] == value;
+        result += data[i + 19] == value;
+        result += data[i + 20] == value;
+        result += data[i + 21] == value;
+        result += data[i + 22] == value;
+        result += data[i + 23] == value;
+        result += data[i + 24] == value;
+        result += data[i + 25] == value;
+        result += data[i + 26] == value;
+        result += data[i + 27] == value;
+        result += data[i + 28] == value;
+        result += data[i + 29] == value;
+        result += data[i + 30] == value;
+        result += data[i + 31] == value;
+#endif
+    }
+#endif
+    for (; i < n; ++i) {
         result += data[i] == value;
     }
     return result;

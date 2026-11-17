@@ -20,14 +20,68 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
+    },
+    {
+      "name": "v0",
+      "displayName": "V0 baseline",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build/v0",
+      "cacheVariables": { "FM_INDEX_UNROLL_FACTOR": "1", "FM_INDEX_PREFETCH_DISTANCE": "0" }
+    },
+    {
+      "name": "v1",
+      "displayName": "V1 unroll 16",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build/v1",
+      "cacheVariables": { "FM_INDEX_UNROLL_FACTOR": "16", "FM_INDEX_PREFETCH_DISTANCE": "0" }
+    },
+    {
+      "name": "v2",
+      "displayName": "V2 unroll 32",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build/v2",
+      "cacheVariables": { "FM_INDEX_UNROLL_FACTOR": "32", "FM_INDEX_PREFETCH_DISTANCE": "0" }
+    },
+    {
+      "name": "v3",
+      "displayName": "V3 prefetch",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build/v3",
+      "cacheVariables": { "FM_INDEX_UNROLL_FACTOR": "1", "FM_INDEX_PREFETCH_DISTANCE": "32" }
+    },
+    {
+      "name": "v4",
+      "displayName": "V4 unroll 16 and prefetch",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build/v4",
+      "cacheVariables": { "FM_INDEX_UNROLL_FACTOR": "16", "FM_INDEX_PREFETCH_DISTANCE": "32" }
+    },
+    {
+      "name": "v5",
+      "displayName": "V5 unroll 32 and prefetch",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build/v5",
+      "cacheVariables": { "FM_INDEX_UNROLL_FACTOR": "32", "FM_INDEX_PREFETCH_DISTANCE": "32" }
     }
   ],
   "buildPresets": [
     { "name": "debug", "configurePreset": "debug" },
-    { "name": "release", "configurePreset": "release" }
+    { "name": "release", "configurePreset": "release" },
+    { "name": "v0", "configurePreset": "v0" },
+    { "name": "v1", "configurePreset": "v1" },
+    { "name": "v2", "configurePreset": "v2" },
+    { "name": "v3", "configurePreset": "v3" },
+    { "name": "v4", "configurePreset": "v4" },
+    { "name": "v5", "configurePreset": "v5" }
   ],
   "testPresets": [
     { "name": "debug", "configurePreset": "debug", "output": { "outputOnFailure": true } },
-    { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true } }
+    { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true } },
+    { "name": "v0", "configurePreset": "v0", "output": { "outputOnFailure": true } },
+    { "name": "v1", "configurePreset": "v1", "output": { "outputOnFailure": true } },
+    { "name": "v2", "configurePreset": "v2", "output": { "outputOnFailure": true } },
+    { "name": "v3", "configurePreset": "v3", "output": { "outputOnFailure": true } },
+    { "name": "v4", "configurePreset": "v4", "output": { "outputOnFailure": true } },
+    { "name": "v5", "configurePreset": "v5", "output": { "outputOnFailure": true } }
   ]
 }

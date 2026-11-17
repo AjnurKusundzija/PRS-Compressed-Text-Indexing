@@ -280,6 +280,7 @@ struct TimeSummaryRow {
     double minimum = 0.0;
     double maximum = 0.0;
     bool query = false;
+    std::vector<double> runs;
 };
 
 template <class Operation>
@@ -335,7 +336,10 @@ void print_build_time_row(std::vector<TimeSummaryRow>& summary, const Dataset& d
               << std::setw(18) << maximum_seconds(sample) * 1e3 << '\n';
     summary.push_back({dataset.name, dataset.text.size(), std::string(component),
         0, "", "", 0, 0, 0, sample.median_seconds * 1e3,
-        sample.minimum_seconds * 1e3, maximum_seconds(sample) * 1e3, false});
+        sample.minimum_seconds * 1e3, maximum_seconds(sample) * 1e3, false, {}});
+    for (double seconds : sample.runs_seconds) {
+        summary.back().runs.push_back(seconds * 1e3);
+    }
 }
 
 template <class Operation>
@@ -360,7 +364,10 @@ void print_query_time_row(const Config& config, std::vector<TimeSummaryRow>& sum
         group.total_matches, timed.queries_per_run,
         timed.sample.median_seconds * 1e6 / divisor,
         timed.sample.minimum_seconds * 1e6 / divisor,
-        maximum_seconds(timed.sample) * 1e6 / divisor, true});
+        maximum_seconds(timed.sample) * 1e6 / divisor, true, {}});
+    for (double seconds : timed.sample.runs_seconds) {
+        summary.back().runs.push_back(seconds * 1e6 / divisor);
+    }
 }
 
 void run_time_for_dataset(const Config& config, const Dataset& dataset,
@@ -448,7 +455,10 @@ void run_time_for_dataset(const Config& config, const Dataset& dataset,
         rank_queries.queries_per_run,
         rank_queries.sample.median_seconds * 1e6 / rank_divisor,
         rank_queries.sample.minimum_seconds * 1e6 / rank_divisor,
-        maximum_seconds(rank_queries.sample) * 1e6 / rank_divisor, true});
+        maximum_seconds(rank_queries.sample) * 1e6 / rank_divisor, true, {}});
+    for (double seconds : rank_queries.sample.runs_seconds) {
+        summary.back().runs.push_back(seconds * 1e6 / rank_divisor);
+    }
 
     const fm_index::FMIndex public_index(text, config.checkpoint_spacing);
     for (const QuerySet& query_set : query_sets) {
@@ -605,6 +615,19 @@ std::vector<TimeSummaryRow> run_time(const Config& config) {
                    << row.pattern_size << '\t' << row.hit_class << '\t' << row.matches << '\t'
                    << row.distinct << '\t' << row.batch_size << '\t' << (row.query ? "us/query" : "ms")
                    << '\t' << row.median << '\t' << row.minimum << '\t' << row.maximum << '\n';
+        }
+    }
+    if (!config.runs_report_tsv.empty()) {
+        std::ofstream report(config.runs_report_tsv);
+        report.exceptions(std::ios::failbit | std::ios::badbit);
+        report << "Dataset\tTextBytes\tOperation\tPatternBytes\tHitClass\tRun\tUnit\tValue\n";
+        report << std::setprecision(12);
+        for (const auto& row : summary) {
+            for (std::size_t run = 0; run < row.runs.size(); ++run) {
+                report << row.dataset << '\t' << row.text_size << '\t' << row.operation << '\t'
+                       << row.pattern_size << '\t' << row.hit_class << '\t' << run + 1 << '\t'
+                       << (row.query ? "us/query" : "ms") << '\t' << row.runs[run] << '\n';
+            }
         }
     }
     if (config.detailed) print_time_comparison_summary(summary);
@@ -1040,6 +1063,9 @@ int run(const Config& config) {
     auto directory = parent / std::to_string(id);
     while (!std::filesystem::create_directory(directory)) directory = parent / std::to_string(++id);
     if (report.report_tsv.empty()) report.report_tsv = (directory / "time.tsv").string();
+    if (report.runs_report_tsv.empty()) {
+        report.runs_report_tsv = (directory / "time-runs.tsv").string();
+    }
     if (report.memory_report_tsv.empty()) report.memory_report_tsv = (directory / "memory.tsv").string();
     std::ofstream log(directory / "benchmark.log");
     if (!log) throw std::runtime_error("Cannot open benchmark log");
@@ -1049,13 +1075,19 @@ int run(const Config& config) {
     auto* console = std::cout.rdbuf(log.rdbuf());
     try {
         times = run_time(report);
-        memory = run_memory(report);
+        if (!report.timing_only) {
+            memory = run_memory(report);
+        }
     } catch (...) {
         std::cout.rdbuf(console);
         throw;
     }
     std::cout.rdbuf(console);
-    combined_tables(times, memory);
+    if (report.timing_only) {
+        std::cout << "Timing-only run completed; heap measurement was skipped.\n";
+    } else {
+        combined_tables(times, memory);
+    }
     std::cout << "Raw measurements and configuration log: " << directory.string() << '\n';
     return 0;
 }

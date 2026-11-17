@@ -1,6 +1,17 @@
 cmake_minimum_required(VERSION 3.20)
 project(prs_compressed_text_indexing VERSION 0.1.0 LANGUAGES CXX)
 
+set(FM_INDEX_UNROLL_FACTOR "1" CACHE STRING "Manual hot-loop unroll factor (1, 16 or 32)")
+set_property(CACHE FM_INDEX_UNROLL_FACTOR PROPERTY STRINGS 1 16 32)
+set(FM_INDEX_PREFETCH_DISTANCE "0" CACHE STRING "BWT software-prefetch distance in rows (0, 16, 32 or 64)")
+set_property(CACHE FM_INDEX_PREFETCH_DISTANCE PROPERTY STRINGS 0 16 32 64)
+if(NOT FM_INDEX_UNROLL_FACTOR MATCHES "^(1|16|32)$")
+    message(FATAL_ERROR "FM_INDEX_UNROLL_FACTOR must be 1, 16 or 32")
+endif()
+if(NOT FM_INDEX_PREFETCH_DISTANCE MATCHES "^(0|16|32|64)$")
+    message(FATAL_ERROR "FM_INDEX_PREFETCH_DISTANCE must be 0, 16, 32 or 64")
+endif()
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -16,6 +27,9 @@ add_library(fm_index
 )
 target_include_directories(fm_index PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(fm_index PUBLIC cxx_std_17)
+target_compile_definitions(fm_index PRIVATE
+    FM_INDEX_UNROLL_FACTOR=${FM_INDEX_UNROLL_FACTOR}
+    FM_INDEX_PREFETCH_DISTANCE=${FM_INDEX_PREFETCH_DISTANCE})
 
 function(enable_project_warnings target)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")

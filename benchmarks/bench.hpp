@@ -25,7 +25,9 @@ struct Config {
     bool detailed = false;
     std::string text_file;
     std::string report_tsv;
+    std::string runs_report_tsv;
     std::string memory_report_tsv;
+    bool timing_only = false;
     int warmups = 2;
     int repeats = 10;
 };

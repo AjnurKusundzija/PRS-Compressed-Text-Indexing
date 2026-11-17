@@ -84,7 +84,9 @@ void print_help(const char* program) {
         << "  --text-file PATH Benchmark file prefixes instead of generated datasets\n"
         << "                    File must contain at least --max bytes; never repeated.\n"
         << "  --report-tsv PATH Save detailed timing measurements\n"
+        << "  --runs-report-tsv PATH Save every individual timing run\n"
         << "  --memory-report-tsv PATH Save detailed heap measurements\n"
+        << "  --timing-only    Skip the separate heap-measurement pass\n"
         << "  --help            Show this message\n";
 }
 
@@ -101,6 +103,10 @@ int main(int argc, char* argv[]) {
             }
             if (option == "--detailed") {
                 config.detailed = true;
+                continue;
+            }
+            if (option == "--timing-only") {
+                config.timing_only = true;
                 continue;
             }
             if (i + 1 >= argc) {
@@ -121,6 +127,9 @@ int main(int argc, char* argv[]) {
                 config.text_file = value;
             } else if (option == "--report-tsv") {
                 config.report_tsv = value;
+                config.detailed = true;
+            } else if (option == "--runs-report-tsv") {
+                config.runs_report_tsv = value;
                 config.detailed = true;
             } else if (option == "--memory-report-tsv") {
                 config.memory_report_tsv = value;

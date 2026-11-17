@@ -74,6 +74,45 @@ void check_text(std::string_view text) {
     }
 }
 
+std::size_t direct_rank(
+    const std::vector<fm_index::BwtSymbol>& bwt,
+    fm_index::BwtSymbol symbol,
+    std::size_t end) {
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < end; ++i) {
+        count += bwt[i] == symbol;
+    }
+    return count;
+}
+
+// Exercise scalar-byte, 32-vector unroll, 255-vector batch, and final-tail
+// boundaries through the public rank interface.
+void check_unrolled_count_boundaries() {
+    std::vector<fm_index::BwtSymbol> bwt(5000);
+    for (std::size_t i = 0; i < bwt.size(); ++i) {
+        bwt[i] = static_cast<fm_index::BwtSymbol>(i % 256 + 1);
+    }
+    bwt[4095] = fm_index::bwt_sentinel;
+
+    const fm_index::CheckpointRank index(bwt, bwt.size() + 1);
+    constexpr std::array<std::size_t, 25> ends = {
+        0, 1, 15, 16, 17, 31, 32, 33, 495, 496, 497, 511,
+        512, 513, 527, 528, 529, 4079, 4080, 4081, 4095, 4096, 4097, 4999, 5000};
+    for (fm_index::BwtSymbol symbol : {fm_index::BwtSymbol{42}, fm_index::BwtSymbol{256}}) {
+        for (std::size_t end : ends) {
+            require(index.rank(symbol, end) == direct_rank(bwt, symbol, end),
+                    "Rank mismatch at an unrolled count boundary");
+            ++checked_queries;
+        }
+        const auto actual = index.rank_pair(symbol, 17, bwt.size());
+        require(actual.first == direct_rank(bwt, symbol, 17) &&
+                    actual.second == direct_rank(bwt, symbol, bwt.size()),
+                "Rank pair mismatch across unrolled count boundaries");
+        ++checked_queries;
+    }
+    ++checked_cases;
+}
+
 void exhaustive(std::string& text, std::size_t remaining) {
     check_text(text);
     if (remaining == 0) {
@@ -113,6 +152,7 @@ int main() {
         check_bwt(banana_bwt, 7); // Final prefix is exactly a block boundary.
         check_bwt(banana_bwt, 8); // Entire BWT is shorter than a block.
         check_bwt(banana_bwt, std::numeric_limits<std::size_t>::max());
+        check_unrolled_count_boundaries();
 
         std::string text;
         exhaustive(text, 5);

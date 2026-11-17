@@ -32,6 +32,18 @@ foreach(operation IN ITEMS "FM-index" "suffix-array" "BWT" "C-table"
     endif()
 endforeach()
 
+# Timing-only mode records every retained run and avoids the second construction pass.
+run_ok("${TIMING}" ${common} --timing-only
+    --report-tsv "${TEST_WORK_DIR}/timing-only.tsv"
+    --runs-report-tsv "${TEST_WORK_DIR}/runs.tsv")
+file(READ "${TEST_WORK_DIR}/runs.tsv" runs_report)
+string(ASCII 9 tab)
+if(NOT output MATCHES "Timing-only run completed" OR
+   NOT runs_report MATCHES "Dataset${tab}TextBytes${tab}Operation" OR
+   NOT runs_report MATCHES "${tab}FM-index${tab}")
+    message(FATAL_ERROR "Timing-only/raw-run reporting is incomplete")
+endif()
+
 # A real file is used as-is, including newlines, rather than repeated to size.
 set(corpus "${TEST_WORK_DIR}/corpus.txt")
 file(WRITE "${corpus}" "BANANA\nABRACADABRA\nBANANA\n")
