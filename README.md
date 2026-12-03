@@ -47,6 +47,13 @@ Zadržava se puni SA; potpuno kompresovana reprezentacija ostaje za naredne
 korake. Mjerenja su dostupna kroz jedan program za vrijeme i memoriju. Nema
 OpenMP-a, CUDA-e niti drugih niti.
 
+## OpenMP paralelizacija
+
+U toku je OpenMP faza (grana `OMP-paralelizacija`). Paralelna verzija se prevodi
+presetom `omp-release` (opcija `FM_INDEX_OPENMP=ON`), a vrijeme po fazama izgradnje
+mjeri se sa `fm_index_cli --timing PATH` i skriptom `scripts/measure_timing.ps1`.
+Uputstvo: [OpenMP faza — build, mjerenje i profilisanje](docs/openmp/README.md).
+
 ## Mjerenje vremena i heap memorije
 
 Sve pokrenite jednom PowerShell komandom iz korijena projekta:

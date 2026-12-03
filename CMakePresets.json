@@ -9,7 +9,8 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_CXX_COMPILER": "g++",
-        "BUILD_TESTING": "ON"
+        "BUILD_TESTING": "ON",
+        "FM_INDEX_OPENMP": "OFF"
       }
     },
     {
@@ -20,14 +21,57 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
+    },
+    {
+      "name": "profile",
+      "displayName": "Sequential Profile (uProf)",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build/profile",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS_RELEASE": "-O3 -g -fno-omit-frame-pointer -DNDEBUG",
+        "BUILD_TESTING": "OFF"
+      }
+    },
+    {
+      "name": "omp-debug",
+      "displayName": "OpenMP Debug",
+      "inherits": "debug",
+      "binaryDir": "${sourceDir}/build/omp-debug",
+      "cacheVariables": {
+        "FM_INDEX_OPENMP": "ON"
+      }
+    },
+    {
+      "name": "omp-release",
+      "displayName": "OpenMP Release",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build/omp-release",
+      "cacheVariables": {
+        "FM_INDEX_OPENMP": "ON"
+      }
+    },
+    {
+      "name": "omp-profile",
+      "displayName": "OpenMP Profile (uProf)",
+      "inherits": "profile",
+      "binaryDir": "${sourceDir}/build/omp-profile",
+      "cacheVariables": {
+        "FM_INDEX_OPENMP": "ON"
+      }
     }
   ],
   "buildPresets": [
     { "name": "debug", "configurePreset": "debug" },
-    { "name": "release", "configurePreset": "release" }
+    { "name": "release", "configurePreset": "release" },
+    { "name": "profile", "configurePreset": "profile" },
+    { "name": "omp-debug", "configurePreset": "omp-debug" },
+    { "name": "omp-release", "configurePreset": "omp-release" },
+    { "name": "omp-profile", "configurePreset": "omp-profile" }
   ],
   "testPresets": [
     { "name": "debug", "configurePreset": "debug", "output": { "outputOnFailure": true } },
-    { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true } }
+    { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true } },
+    { "name": "omp-debug", "configurePreset": "omp-debug", "output": { "outputOnFailure": true } },
+    { "name": "omp-release", "configurePreset": "omp-release", "output": { "outputOnFailure": true } }
   ]
 }

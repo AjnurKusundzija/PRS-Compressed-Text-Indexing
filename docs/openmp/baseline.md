@@ -1,0 +1,121 @@
+# Baseline prije OpenMP paralelizacije
+
+Mjerenje serijske (optimizovane) verzije na računaru na kojem se radi paralelizacija.
+Ovo je referenca za sva kasnija poređenja ubrzanja.
+
+## Okruženje
+
+| Stavka | Vrijednost |
+|---|---|
+| CPU | AMD Ryzen 5 5625U (Zen 3), 6 jezgara / 12 niti |
+| RAM | 15,3 GB |
+| OS | Windows 11 (25H2), WSL2 uključen → Windows radi iznad Hyper-V hipervizora |
+| Kompajler | GCC 16.2.0 (MSYS2 UCRT64) |
+| Profiler | AMD uProf 6.0.1520, konfiguracija *Hotspots* (time-based sampling) |
+| Build | `build/profile`: Release, `-O3 -g -fno-omit-frame-pointer -DNDEBUG` |
+| Program | `fm_index_cli --file <ulaz>`, bez patterna na stdin (samo učitavanje + izgradnja) |
+| Ulaz | ponavljajući DNA-tekst (`ACGTGCTAGCTAACGTACGTTGCA\n`), alfabet 5 simbola |
+
+Komanda (ista za GUI i CLI):
+
+```
+AMDuProfCLI collect --config hotspots --timer-interval 1 -g --call-graph-interval 1
+  --call-graph-depth 128 --call-graph-type user -w <projekat> -o build/uprof/<naziv>
+  build\profile\fm_index_cli.exe --file <8.3 kratka putanja do ulaza>
+```
+
+Sesije su sačuvane u `build/uprof/baseline-500MB` i `build/uprof/baseline-1GB` (git-ignored) i
+mogu se otvoriti u uProf GUI-ju. Sesija za 100 MB je pokrenuta iz GUI-ja.
+
+### Ograničenja mjerenja
+
+- **Hyper-V:** hardverski brojači (IBS, PMC) nisu dostupni → nema *Assess Performance* /
+  mikroarhitekturne analize (IPC, cache missovi), samo vrijeme po funkciji.
+- **Samo user-mode uzorci:** vrijeme u kernelu (page faultovi pri prvom pristupu velikim nizovima,
+  čitanje fajla) se ne uzorkuje. Zato je *CPU_TIME* procesa manji od trajanja.
+- uProf ne prosljeđuje navodnike u argumentima → putanje sa razmakom (`testing files`) moraju
+  se zadati kao 8.3 kratke putanje (`C:\Users\HP\PRS-CO~1\TESTIN~1\...`).
+- Pojedinačna mjerenja (ne medijan) — za orijentaciju i raspodjelu vremena po fazama.
+
+## Rezultati
+
+| Ulaz | Trajanje (uProf) | CPU_TIME procesa | Vršna memorija | Validno |
+|---|---|---|---|---|
+| 100 MB | ≈ 3,2 s ¹ | 2,81 s | 1,72 GB | da |
+| 500 MB | 24,4 s | 17,38 s | 8,57 GB | da |
+| 1 GB | 105,3 s | 43,67 s | > RAM (vidi ispod) | **ne — swap** |
+
+¹ Aktivni dio vremenske linije; ukupno trajanje sesije (9,9 s) uključuje obradu call stackova.
+Wall-clock bez profilera (medijan 3 pokretanja): release 3,10 s, profile 3,13 s
+(cijena frame pointera ≈ 1 %).
+
+Za poređenje, kolegina mjerenja (Intel, VTune, Hotspots elapsed): 100 MB 4,2 s, 500 MB 17,3 s, 1 GB 41,3 s.
+Koliko RAM-a ima kolegin računar nije zabilježeno; skoro linearan rast (500 MB → 1 GB: 2,4×) i
+CPU vrijeme ≈ 85 % trajanja upućuju da 1 GB kod njega **vjerovatno** nije išao u swap
+(kod nas: 4,3× i 41 %).
+
+### Raspodjela CPU vremena po funkcijama
+
+| Funkcija (faza) | 100 MB | 500 MB | 1 GB ² |
+|---|---|---|---|
+| `sa_is<unsigned char,int>` — SA-IS, glavni nivo | 1,643 s (58,4 %) | 10,139 s (58,3 %) | 24,785 s (56,8 %) |
+| `sa_is<int,int>` — SA-IS, rekurzija | 0,489 s (17,4 %) | 2,769 s (15,9 %) | 8,106 s (18,6 %) |
+| `build_suffix_array` (self) — proširenje SA na `size_t` | 0,083 s (3,0 %) | 0,532 s (3,1 %) | 1,497 s (3,4 %) |
+| `build_bwt` | 0,152 s (5,4 %) | 0,996 s (5,7 %) | 2,957 s (6,8 %) |
+| `CheckpointRank` konstruktor | 0,151 s (5,4 %) | 0,990 s (5,7 %) | 2,153 s (4,9 %) |
+| `build_c_table` | 0,02 s (0,7 %) | 0,210 s (1,2 %) | 0,391 s (0,9 %) |
+| `normalize_utf8_text` (učitavanje) | 0,09 s (3,2 %) | 0,584 s (3,4 %) | 1,190 s (2,7 %) |
+| `ucrtbase.dll` (kopiranje/nuliranje memorije) | 0,13 s (4,6 %) | 1,148 s (6,6 %) | ≈ 2,0 s (4,6 %) |
+| **Ukupno SA-IS (`build_suffix_array` inclusive)** | **≈ 84 %** | **≈ 77 %** | — |
+
+Procenti su u odnosu na CPU_TIME procesa.
+² 1 GB je mjeren uz swap (minimalno 69 MB slobodne memorije, page file do 3,4 GB) — vremena su
+napuhana čekanjem na disk i služe samo kao ilustracija, ne kao baseline.
+
+### Raspodjela po linijama izvornog koda (500 MB)
+
+Dobijeno sa `AMDuProfCLI report --detail --disasm --src-path <projekat>`; vremena obuhvataju oba
+nivoa SA-IS-a (`sa_is<unsigned char>` i rekurzivni `sa_is<int>` dijele iste linije koda).
+Ukupno pripisano: 16,22 s.
+
+| Dio algoritma | Linije (`src/suffix_array.cpp`) | CPU vrijeme | Udio | Priroda zavisnosti |
+|---|---|---|---|---|
+| **Induce skenovi** (smještanje LMS, L-sken, S-sken) | 62–76 (najviše 70, 75, 64) | ≈ 6,0 s | **≈ 37 %** | sekvencijalno: svaki korak čita `sa[i]` upisan u ranijem koraku istog skena |
+| Izdvajanje sortiranih LMS (`lms_map[v]`) | 95–96 | ≈ 2,1 s | ≈ 13 % | nezavisno po elementu (filter → paralelna kompakcija) |
+| L/S klasifikacija, histogram, LMS detekcija | 44–52, 81–88 | ≈ 2,3 s | ≈ 14 % | klasifikacija: desno-lijevo rekurencija (chunk + carry); ostalo nezavisno / redukcija |
+| Imenovanje LMS podnizova | 101–117 | ≈ 1,2 s | ≈ 7,5 % | poređenje susjeda nezavisno; brojač imena = prefiksna suma |
+| Mapiranje rekurzije nazad | 120 | 0,33 s | 2 % | nezavisno po elementu |
+| Proširenje SA na `size_t` | 141 | 0,14 s | 0,9 % | nezavisno |
+| BWT (`src/bwt.cpp:28`) | | 0,94 s | 5,8 % | nezavisno |
+| CheckpointRank (`src/checkpoint_rank.cpp:88–151`) | | ≈ 0,9 s | ≈ 5,5 % | pakovanje nezavisno; checkpointi = prefiksna suma po blokovima |
+
+Najskuplje pojedinačne linije: `suffix_array.cpp:70` (L-sken, 13,7 %), `:96` (filter LMS, 12,8 %),
+`:75` (S-sken, 12,1 %), `:64` (smještanje LMS, 6,5 %), `bwt.cpp:28` (5,8 %).
+Zajedničko im je nasumično pristupanje velikim nizovima (`sa[buf[...]]`, `lms_map[v]`, `text[sa[i]-1]`)
+→ cache missovi, kod je ograničen memorijom (memory-bound).
+
+## Zaključci za paralelizaciju
+
+1. **SA-IS je ~75 % CPU vremena.** Po Amdahlovom zakonu, paralelizacija samo ostalih faza
+   (BWT, Occ, C tabela, proširenje SA, normalizacija ≈ 17–20 %) daje najviše ≈ 1,2× ukupno.
+   Ozbiljno ubrzanje zahtijeva paralelizaciju samog SA-IS-a.
+   Unutar SA-IS-a, induce skenovi (≈ 37 % ukupnog CPU vremena) su inherentno sekvencijalni;
+   ostali dijelovi SA-IS-a (≈ 35 %) imaju paralelizabilnu strukturu (map, filter, redukcija, scan).
+   Ako induce ostane sekvencijalan, a sve ostalo se ubrza ~5×, Amdahl daje gornju granicu
+   ≈ 1 / (0,37 + 0,63/5) ≈ **2×**. Za više od toga treba paralelni induce (block-buffered,
+   libsais-stil) — to je glavna arhitektonska odluka ove faze.
+2. **Raspodjela je stabilna sa veličinom** (100 MB vs 500 MB) — 100 MB je reprezentativan ulaz
+   za brze iteracije, 500 MB za završna mjerenja.
+3. **Neuzorkovano (kernel) vrijeme je značajno:** 500 MB traje 24,4 s, a uzorkovano je 17,4 s.
+   Dio toga su page faultovi pri prvom dodiru velikih nizova; kod paralelizacije se taj trošak
+   može rasporediti na niti ako svaka nit prva dodiruje svoj dio niza.
+4. **1 GB ne staje u 15,3 GB RAM-a** (≈ 17 B po bajtu ulaza) — glavni ulaz za mjerenja je 500 MB.
+
+## Uočeni problem okruženja: pogrešan `libstdc++-6.dll`
+
+`fm_index_cli.exe` dinamički linkuje `libstdc++-6.dll` i `libgcc_s_seh-1.dll`. U sistemskom PATH-u
+je `C:\Strawberry\c\bin` **ispred** `C:\msys64\ucrt64\bin`, pa se pri pokretanju učitava
+Strawberry Perl verzija biblioteke (uProf je prijavio modul `c:\strawberry\c\bin\libstdc++-6.dll`),
+a ne ona sa kojom je program preveden. Trenutno radi, ali isto će važiti za `libgomp-1.dll`
+(OpenMP runtime) — potrebno riješiti u koraku OpenMP infrastrukture (statičko linkovanje ili
+kopiranje DLL-ova uz exe, kao u CMake-u iz LAB 2).

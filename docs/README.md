@@ -5,6 +5,11 @@
 - [Od kloniranja do pokrenute aplikacije](project/getting_started.md)
 - [Šta je implementirano i šta još optimizovati](project/implementation_overview.md)
 
+## OpenMP faza — `openmp/`
+
+- [Build, mjerenje vremena po fazama i profilisanje](openmp/README.md)
+- [Serijski baseline (AMD uProf)](openmp/baseline.md)
+
 ## Materijali predmeta — `course/`
 
 - [PRS (1).pdf](course/PRS%20%281%29.pdf)
