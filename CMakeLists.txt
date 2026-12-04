@@ -42,6 +42,10 @@ target_compile_features(fm_index PUBLIC cxx_std_17)
 function(enable_project_warnings target)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+        if(NOT FM_INDEX_OPENMP)
+            # The sequential build ignores OpenMP pragmas on purpose.
+            target_compile_options(${target} PRIVATE -Wno-unknown-pragmas)
+        endif()
     endif()
 endfunction()
 enable_project_warnings(fm_index)
@@ -89,6 +93,19 @@ enable_project_warnings(benchmark)
 copy_compiler_runtime(benchmark)
 
 include(CTest)
+
+# In OpenMP builds, also run a test with fixed thread counts: results must be
+# identical to the sequential version for every team size.
+function(add_thread_count_tests name target)
+    if(FM_INDEX_OPENMP)
+        foreach(threads 1 2 4 6 12)
+            add_test(NAME ${name}_threads_${threads} COMMAND ${target})
+            set_tests_properties(${name}_threads_${threads}
+                PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=${threads}")
+        endforeach()
+    endif()
+endfunction()
+
 if(BUILD_TESTING)
     add_executable(document_input_tests tests/document_input_tests.cpp)
     target_link_libraries(document_input_tests PRIVATE document_input fm_index)
@@ -110,6 +127,7 @@ if(BUILD_TESTING)
     enable_project_warnings(bwt_tests)
     copy_compiler_runtime(bwt_tests)
     add_test(NAME bwt COMMAND bwt_tests)
+    add_thread_count_tests(bwt bwt_tests)
 
     add_executable(c_table_tests tests/c_table_tests.cpp)
     target_link_libraries(c_table_tests PRIVATE fm_index)
@@ -140,6 +158,7 @@ if(BUILD_TESTING)
     enable_project_warnings(fm_index_tests)
     copy_compiler_runtime(fm_index_tests)
     add_test(NAME fm_index COMMAND fm_index_tests)
+    add_thread_count_tests(fm_index fm_index_tests)
 
     add_test(NAME cli COMMAND "${CMAKE_COMMAND}"
         "-DCLI=$<TARGET_FILE:fm_index_cli>"

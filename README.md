@@ -44,8 +44,8 @@ Indeks radi nad bajtovima: pozicije su nulte bajtne pozicije, a UTF-8 se
 pretražuje bez normalizacije i zanemarivanja velikih slova. Prazan obrazac
 se odbija. Konzola prima jedan red teksta ili cijeli TXT preko `--file`, i jedan red po obrascu.
 Zadržava se puni SA; potpuno kompresovana reprezentacija ostaje za naredne
-korake. Mjerenja su dostupna kroz jedan program za vrijeme i memoriju. Nema
-OpenMP-a, CUDA-e niti drugih niti.
+korake. Mjerenja su dostupna kroz jedan program za vrijeme i memoriju. Serijski
+build (`release`) nema niti; OpenMP paralelizacija se uključuje presetom `omp-release`.
 
 ## OpenMP paralelizacija
 

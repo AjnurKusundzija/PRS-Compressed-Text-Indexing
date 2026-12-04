@@ -26,7 +26,14 @@ cmake --preset release;     cmake --build --preset release;     ctest --preset r
 cmake --preset omp-release; cmake --build --preset omp-release; ctest --preset omp-release
 ```
 
-Oba builda moraju proći sve testove.
+Oba builda moraju proći sve testove. U OpenMP buildu se testovi paralelizovanih komponenti
+pokreću i sa `OMP_NUM_THREADS` = 1, 2, 4, 6, 12 (testovi `*_threads_N`), jer rezultat mora
+biti identičan za svaki broj niti.
+
+Preseti sami stavljaju `C:/msys64/ucrt64/bin` na početak `PATH`-a, tako da CMake uvijek
+koristi MSYS2 GCC, čak i ako je u sistemskom `PATH`-u neki drugi GCC (npr. Strawberry) ispred.
+
+Izmjereni rezultati po komponentama su u [results.md](results.md).
 
 ### GCC runtime DLL-ovi
 
@@ -48,12 +55,12 @@ stvarno (wall-clock) vrijeme svake faze, pa završi:
 
 ```text
 Niti (OpenMP): 6
-Ucitavanje:           0.153 s
-Sufiksni niz:         2.555 s
-BWT:                  0.173 s
-C tabela:             0.027 s
+Ucitavanje:           0.109 s
+Sufiksni niz:         2.514 s
+BWT:                  0.126 s
+C tabela:             0.028 s
 Rank (Occ):           0.158 s
-Ukupno izgradnja:     2.915 s
+Ukupno izgradnja:     2.828 s
 ```
 
 - **Zašto wall-clock, a ne uProf:** ubrzanje je `T(1) / T(p)` stvarnog vremena. Profiler

@@ -9,6 +9,7 @@
 
 - [Build, mjerenje vremena po fazama i profilisanje](openmp/README.md)
 - [Serijski baseline (AMD uProf)](openmp/baseline.md)
+- [Rezultati paralelizacije po komponentama](openmp/results.md)
 
 ## Materijali predmeta — `course/`
 
