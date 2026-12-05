@@ -16,7 +16,8 @@ using CTable = std::array<std::size_t, bwt_alphabet_size>;
 // Requires symbols in 0..256 and exactly one sentinel; otherwise throws
 // std::invalid_argument. Does not validate that the sequence is a genuine BWT.
 // Input is neither copied nor retained. Time: O(n + alphabet_size).
-// Output: alphabet_size counters; no dynamic allocation or input-sized scratch.
+// Output: alphabet_size counters; no input-sized scratch. With OpenMP, symbols
+// are counted in parallel into one histogram per thread (~2 KB each), then merged.
 CTable build_c_table(const std::vector<BwtSymbol>& bwt);
 
 } // namespace fm_index

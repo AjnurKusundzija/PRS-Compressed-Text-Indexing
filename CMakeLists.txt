@@ -134,6 +134,7 @@ if(BUILD_TESTING)
     enable_project_warnings(c_table_tests)
     copy_compiler_runtime(c_table_tests)
     add_test(NAME c_table COMMAND c_table_tests)
+    add_thread_count_tests(c_table c_table_tests)
 
     add_executable(checkpoint_rank_tests tests/checkpoint_rank_tests.cpp)
     target_link_libraries(checkpoint_rank_tests PRIVATE fm_index)
