@@ -15,6 +15,9 @@ namespace fm_index {
 // positions, an empty SA or reversed interval throw std::invalid_argument;
 // interval.end > suffix_array.size() throws std::out_of_range.
 // Time: O(k log k) for k matches; output space O(k). No text/BWT is needed.
+// With OpenMP (and more than one thread), large intervals are copied in parallel
+// and sorted by a task-based merge sort; this needs k extra elements of scratch
+// space. The result is identical to the serial one.
 std::vector<std::size_t> locate(
     const std::vector<std::size_t>& suffix_array,
     SearchInterval matches);

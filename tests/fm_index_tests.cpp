@@ -66,6 +66,75 @@ fm_index::FMIndex build_from_local_text() {
     return fm_index::FMIndex(local);
 }
 
+// Batch queries must give, for every pattern, exactly what the single-pattern
+// call gives. Batch sizes straddle the parallel threshold (512 patterns).
+void check_batch(const fm_index::FMIndex& index, const std::vector<std::string>& pool,
+                 std::size_t batch_size, std::mt19937& generator) {
+    std::vector<std::string_view> batch;
+    for (std::size_t i = 0; i < batch_size; ++i) {
+        batch.push_back(pool[generator() % pool.size()]);
+    }
+    const auto counts = index.count_many(batch);
+    const auto positions = index.locate_many(batch);
+    require(counts.size() == batch_size && positions.size() == batch_size,
+            "Batch result must have one entry per pattern");
+    for (std::size_t i = 0; i < batch_size; ++i) {
+        require(counts[i] == index.count(batch[i]), "Wrong count_many entry");
+        require(positions[i] == index.locate(batch[i]), "Wrong locate_many entry");
+        require(positions[i].size() == counts[i], "Batch count and locate disagree");
+    }
+    ++checked_queries;
+}
+
+void batch_cases() {
+    std::mt19937 generator(20261207U);
+
+    // Small text, many patterns: present, absent, longer than the text, NUL bytes.
+    const fm_index::FMIndex banana("BANANA");
+    const std::vector<std::string> banana_pool{"ANA", "A", "BANANA", "NA", "N", "XYZ", "BANANAS",
+                                               std::string(1, '\0')};
+    for (std::size_t size : {std::size_t{0}, std::size_t{1}, std::size_t{2}, std::size_t{63}, std::size_t{64}, std::size_t{65}, std::size_t{511}, std::size_t{512}, std::size_t{513}, std::size_t{1200}}) {
+        check_batch(banana, banana_pool, size, generator);
+    }
+
+    // Large texts (> parallel thresholds elsewhere): random DNA and a periodic text.
+    for (bool periodic : {false, true}) {
+        std::string text;
+        if (periodic) {
+            while (text.size() < 150000) text += "ACGTGCTAGCTAACGTACGTTGCA\n";
+        } else {
+            text.resize(150001);
+            for (char& value : text) value = "ACGT"[generator() % 4U];
+        }
+        const fm_index::FMIndex index(text);
+        std::vector<std::string> pool;
+        for (std::size_t length : {1U, 2U, 3U, 5U, 8U, 12U, 20U, 60U}) {
+            for (std::size_t sample = 0; sample < 10; ++sample) {
+                pool.push_back(text.substr(generator() % (text.size() - length), length));
+            }
+        }
+        pool.push_back("TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT");  // absent
+        pool.push_back("Z");                               // symbol not in the text
+        pool.push_back(text);                              // whole text
+        pool.push_back(text + "A");                        // longer than the text
+        for (std::size_t size : {1U, 63U, 64U, 65U, 511U, 512U, 513U, 1000U, 5000U}) {
+            check_batch(index, pool, size, generator);
+        }
+    }
+
+    // An empty pattern anywhere (first, middle, last, only one) is rejected
+    // before any work, in both the serial and the parallel size range.
+    const fm_index::FMIndex index("BANANA");
+    for (std::size_t size : {1U, 10U, 64U, 512U, 700U}) {
+        for (std::size_t position : {std::size_t{0}, size / 2, size - 1}) {
+            std::vector<std::string_view> batch(size, "ANA");
+            batch[position] = "";
+            expect_invalid([&] { (void)index.count_many(batch); });
+            expect_invalid([&] { (void)index.locate_many(batch); });
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -136,6 +205,7 @@ int main() {
             check_index(text, patterns);
         }
         check_index(std::string(70000, 'x'), {"x", "xx", std::string(257, 'x'), "y"});
+        batch_cases();
         expect_invalid([] { fm_index::FMIndex index("BANANA", 0); });
         expect_invalid([] { fm_index::FMIndex index("", 0); });
 

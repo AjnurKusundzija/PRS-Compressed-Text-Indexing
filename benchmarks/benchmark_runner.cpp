@@ -338,26 +338,44 @@ void print_build_time_row(std::vector<TimeSummaryRow>& summary, const Dataset& d
         sample.minimum_seconds * 1e3, maximum_seconds(sample) * 1e3, false});
 }
 
+// Patterns per count_many()/locate_many() call in the batch benchmarks: the
+// group's distinct patterns repeated cyclically (borrowed, not copied), so the
+// batch is large enough to be distributed over threads.
+constexpr std::size_t kBatchPatterns = 4096;
+
+std::vector<std::string_view> make_batch(const QueryGroup& group) {
+    std::vector<std::string_view> batch;
+    batch.reserve(kBatchPatterns);
+    for (std::size_t i = 0; i < kBatchPatterns; ++i) {
+        batch.emplace_back(group.queries[i % group.queries.size()]->pattern);
+    }
+    return batch;
+}
+
+// units_per_call: queries answered by one operation(i) call (1 for single
+// queries, the batch size for count_many()/locate_many()); times are per query.
 template <class Operation>
 void print_query_time_row(const Config& config, std::vector<TimeSummaryRow>& summary,
                           const Dataset& dataset, const QueryGroup& group,
-                          std::string_view name, Operation operation) {
+                          std::string_view name, Operation operation,
+                          std::size_t units_per_call = 1) {
     const TimedBatch timed = measure_query_batch(config, group.queries.size(), operation);
-    const double divisor = static_cast<double>(timed.queries_per_run);
+    const double divisor = static_cast<double>(timed.queries_per_run) *
+                           static_cast<double>(units_per_call);
     std::cout << std::left << std::setw(18) << name << std::right
               << std::setw(10) << group.pattern_size
               << std::setw(15) << group.name
               << std::setw(10) << group.queries.size()
               << std::setw(13) << matches_per_query(group)
               << std::setw(13) << group.total_matches
-              << std::setw(13) << timed.queries_per_run
+              << std::setw(13) << timed.queries_per_run * units_per_call
               << std::fixed << std::setprecision(3)
               << std::setw(14) << timed.sample.median_seconds * 1e6 / divisor
               << std::setw(14) << timed.sample.minimum_seconds * 1e6 / divisor
               << std::setw(14) << maximum_seconds(timed.sample) * 1e6 / divisor << '\n';
     summary.push_back({dataset.name, dataset.text.size(), std::string(name),
         group.pattern_size, group.name, matches_per_query(group), group.queries.size(),
-        group.total_matches, timed.queries_per_run,
+        group.total_matches, timed.queries_per_run * units_per_call,
         timed.sample.median_seconds * 1e6 / divisor,
         timed.sample.minimum_seconds * 1e6 / divisor,
         maximum_seconds(timed.sample) * 1e6 / divisor, true});
@@ -472,6 +490,18 @@ void run_time_for_dataset(const Config& config, const Dataset& dataset,
                 const Query& query = *group.queries[i % group.queries.size()];
                 return public_index.locate(query.pattern).size();
             });
+            // Batch API: one call answers kBatchPatterns patterns; times are per pattern.
+            const std::vector<std::string_view> batch = make_batch(group);
+            print_query_time_row(config, summary, dataset, group, "count_many()",
+                [&](std::size_t) {
+                    const auto counts = public_index.count_many(batch);
+                    return counts.empty() ? 0U : counts.front() + counts.back();
+                }, batch.size());
+            print_query_time_row(config, summary, dataset, group, "locate_many()",
+                [&](std::size_t) {
+                    const auto positions = public_index.locate_many(batch);
+                    return positions.empty() ? 0U : positions.front().size() + positions.back().size();
+                }, batch.size());
         }
     }
     print_rule();
@@ -814,6 +844,30 @@ void run_memory_for_dataset(const Config& config, const Dataset& dataset,
             });
             print_memory_row(summary, dataset, "locate()", pattern_size,
                 group.name, distinct, matches, total, result, true);
+
+            // One batch call (kBatchPatterns patterns); values are for the whole call.
+            const std::vector<std::string_view> batch = make_batch(group);
+            {
+                std::vector<std::size_t> counts;
+                result = measure_memory(
+                    [&] { counts = public_index.count_many(batch); },
+                    [&] { consume(counts.size()); return counts.size() * sizeof(std::size_t); });
+                print_memory_row(summary, dataset, "count_many()", pattern_size,
+                    group.name, distinct, matches, total, result, true);
+            }
+            {
+                std::vector<std::vector<std::size_t>> positions;
+                result = measure_memory(
+                    [&] { positions = public_index.locate_many(batch); },
+                    [&] {
+                        std::size_t bytes = 0;
+                        for (const auto& entry : positions) bytes += entry.size() * sizeof(std::size_t);
+                        consume(positions.size());
+                        return bytes;
+                    });
+                print_memory_row(summary, dataset, "locate_many()", pattern_size,
+                    group.name, distinct, matches, total, result, true);
+            }
         }
     }
     print_rule('-', 151);
@@ -950,7 +1004,8 @@ void combined_tables(const std::vector<TimeSummaryRow>& times,
                      const std::vector<MemorySummaryRow>& memory) {
     std::cout << "\nFM-INDEX - TOTAL MEASUREMENTS\n";
     for (std::string_view op : {"FM-index", "count()", "locate()", "suffix-array", "BWT",
-                                "C-table", "checkpoint-rank", "rank()", "backward-search", "extract+sort"}) {
+                                "C-table", "checkpoint-rank", "rank()", "backward-search", "extract+sort",
+                                "count_many()", "locate_many()"}) {
         if (op == "suffix-array") std::cout << "\nINDIVIDUAL ALGORITHMS\n";
         std::cout << '\n' << op << '\n';
         Cells header;
