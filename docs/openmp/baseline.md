@@ -111,6 +111,62 @@ Zajedničko im je nasumično pristupanje velikim nizovima (`sa[buf[...]]`, `lms_
    može rasporediti na niti ako svaka nit prva dodiruje svoj dio niza.
 4. **1 GB ne staje u 15,3 GB RAM-a** (≈ 17 B po bajtu ulaza) — glavni ulaz za mjerenja je 500 MB.
 
+## Dopuna: nasumični ulaz (2026-12-06)
+
+Ulaz iz tabele iznad je **periodičan** (jedan red od 24 znaka ponovljen, period 25) — to je
+najlakši slučaj za SA-IS. Zato je dodat nasumični DNA tekst iste veličine i abecede
+(`testing files/random-100MB/random-100MB.txt`, `scripts/generate_random_dna.py`, seed
+20261206). Mjerenje: `release` build, `--timing`, medijan od 3 pokretanja nakon zagrijavanja,
+na punjaču (GCC 16.2.0, isto okruženje kao gore).
+
+| Faza | periodični 100 MB | nasumični 100 MB | Odnos |
+|---|---|---|---|
+| Učitavanje | 0,106 s | 0,104 s | 1,0× |
+| Sufiksni niz | 2,547 s | **13,663 s** | **5,4×** |
+| BWT | 0,172 s | 0,782 s | 4,5× |
+| C tabela | 0,027 s | 0,030 s | 1,1× |
+| Rank (Occ) | 0,155 s | 0,157 s | 1,0× |
+| **Ukupno izgradnja** | 2,900 s | **14,633 s** | 5,0× |
+| Udio SA u izgradnji | 88 % | **93 %** | |
+
+- Ista veličina i abeceda, a izgradnja je 5× sporija. Faze koje čitaju podatke sekvencijalno
+  (C tabela, Rank, učitavanje) se ne mijenjaju; faze sa pristupima zavisnim od sadržaja
+  (SA-IS: `sa[buf[...]]`, `lms_map[v]`; BWT: `text[SA[i]-1]`) postaju nasumične. Na
+  periodičnom tekstu sufiksi sa istom pozicijom unutar perioda završe jedan do drugog u SA,
+  pa su ti pristupi skoro sekvencijalni i pogađaju keš; na nasumičnom (tekst 100 MB, SA 400 MB
+  ≫ L3 od 16 MB) skoro svaki pristup čeka RAM.
+- **Amdahl:** na nasumičnom ulazu SA je 93 % izgradnje → ubrzanje svih ostalih faza može dati
+  najviše 1 / 0,93 ≈ 1,07× ukupno. Paralelizacija SA-IS-a je jedini put do značajnog ubrzanja.
+### Profil na nasumičnom ulazu (uProf Hotspots, 2026-12-07)
+
+`build/profile` (serijski, kod nakon SA-IS koraka 2 — jedina razlika od originala je
+`extract_sorted_lms` umjesto `push_back` petlje), ista komanda kao gore, sesija u
+`build/uprof/random-100MB`. Trajanje 16,1 s, CPU_TIME 13,86 s (razlika: neuzorkovano kernel
+vrijeme, page faultovi). Uzorci koje uProf pripisuje `stl_vector.h:1254` (inline
+`operator[]`, 2,99 s) raspoređeni su po adresama instrukcija na izvorne linije kojima
+pripadaju (svi pripadaju induce skenovima).
+
+| Dio algoritma | Linije (`suffix_array.cpp`, verzija nakon koraka 2) | Glavni nivo | Rekurzija | Ukupno | Udio CPU | Periodični (500 MB) |
+|---|---|---|---|---|---|---|
+| **Induce skenovi** | 142–155 | 4,50 s | 3,16 s | **7,66 s** | **55,2 %** | ≈ 37 % |
+| **Imenovanje LMS podnizova** | 179–195 | 1,68 s | 0,66 s | **2,33 s** | **16,8 %** | ≈ 7,5 % |
+| Izdvajanje sortiranih LMS (korak 2) | `extract_sorted_lms` | | | 0,88 s | 6,3 % | ≈ 13 % |
+| Detekcija LMS (`lms_map`, `lms`) | 161–167 | 0,58 s | 0,22 s | 0,80 s | 5,8 % | ┐ |
+| Histogram (bucket granice) | 127–133 | 0,26 s | 0,18 s | 0,45 s | 3,2 % | ├ ≈ 14 % |
+| L/S klasifikacija | 122–123 | 0,18 s | 0,02 s | 0,20 s | 1,4 % | ┘ |
+| Mapiranje rekurzije nazad | 198 | 0,20 s | 0,07 s | 0,27 s | 1,9 % | 2 % |
+| Proširenje SA | `build_suffix_array` | | | 0,09 s | 0,6 % | 0,9 % |
+| BWT | `bwt.cpp` | | | 0,73 s | 5,3 % | 5,8 % |
+| Ostalo (Rank, C, normalizacija, `ucrtbase`) | | | | 0,45 s | 3,3 % | |
+
+- **Induce skenovi su 55 % ukupnog CPU vremena (~60 % SA faze)** — na periodičnom ulazu ~37 %.
+  Najskuplje instrukcije su čitanja `ls[v-1]` / `s[v-1]` i `buf[...]` za nasumični `v`.
+- **Imenovanje je drugi najveći dio (17 %)**: `lms_map[r]` i `lms[lms_map[r] + 1]` su nasumični
+  pristupi (uzorci padaju na instrukciju poslije učitavanja koje čeka RAM — „skid“).
+- **Amdahl za SA fazu (nasumični ulaz), bez paralelnog induce-a:** serijski ostaje ≥ 7,66 od
+  ~12,7 s → gornja granica ubrzanja faze 12,7 / 7,66 ≈ **1,65×**, realno (laki dijelovi ~2–3×)
+  ≈ 1,25–1,35×. Uz induce ubrzan ~2× faza bi mogla doći do ≈ 2–2,3×.
+
 ## Uočeni problem okruženja: pogrešan `libstdc++-6.dll`
 
 `fm_index_cli.exe` dinamički linkuje `libstdc++-6.dll` i `libgcc_s_seh-1.dll`. U sistemskom PATH-u

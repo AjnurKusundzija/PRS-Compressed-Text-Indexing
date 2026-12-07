@@ -121,6 +121,7 @@ if(BUILD_TESTING)
     enable_project_warnings(suffix_array_tests)
     copy_compiler_runtime(suffix_array_tests)
     add_test(NAME suffix_array COMMAND suffix_array_tests)
+    add_thread_count_tests(suffix_array suffix_array_tests)
 
     add_executable(bwt_tests tests/bwt_tests.cpp)
     target_link_libraries(bwt_tests PRIVATE fm_index)

@@ -110,6 +110,24 @@ Iz rezultata se računa:
 - 100 MB ulaz služi za brze iteracije (raspodjela vremena je ista kao kod 500 MB);
   završna mjerenja su na 500 MB.
 
+## Ulazi za mjerenje
+
+| Ulaz | Opis | Izgradnja (serijski, 100 MB) |
+|---|---|---|
+| `testing files/test-100MB/test-100MB.txt` (i 500 MB, 1 GB iz `.zip`) | jedan red od 24 znaka (`ACGTGCTAGCTAACGTACGTTGCA`) ponovljen → **periodičan** tekst, period 25 | ≈ 2,9 s |
+| `testing files/random-100MB/random-100MB.txt` | **nasumični** DNA (A, C, G, T uniformno, bez novih redova) | ≈ 14,6 s |
+
+Periodični tekst je najlakši slučaj za SA-IS i BWT (pravilni pristupi memoriji, malo
+različitih LMS podnizova), nasumični je suprotni ekstrem (nasumični pristupi, promašaji
+keša); stvarni tekstovi su između. Komponente se mjere na oba ulaza. Nasumični ulaz se
+pravi (identično, fiksni seed) skriptom:
+
+```powershell
+python scripts\generate_random_dna.py "testing files\random-100MB\random-100MB.txt" 100000000 20261206
+```
+
+Na nasumičnom ulazu jedno pokretanje traje ~15 s, pa je dovoljno `-Runs 3`.
+
 ## Profilisanje (AMD uProf)
 
 `--timing` daje **koliko** je brže; uProf objašnjava **zašto**: gdje se troši vrijeme,
