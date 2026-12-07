@@ -71,6 +71,9 @@ Ukupno izgradnja:     2.828 s
 - Jezgro biblioteke (`src/`) ne mjeri i ne ispisuje ništa; mjerenje je samo u CLI-ju.
 - Potrošnja memorije je ista kao kod normalne izgradnje (BWT se premješta u rank, ne kopira).
 
+S opcionalnim obrascem (`--timing PATH PATTERN`) program dodatno mjeri `Backward search`
+i `Locate` za taj obrazac; `scripts/measure_timing.ps1 ... -Pattern A` ih uključuje u medijane.
+
 ```powershell
 $env:OMP_NUM_THREADS=4; .\build\omp-release\fm_index_cli.exe --timing "testing files\test-100MB\test-100MB.txt"
 Remove-Item Env:OMP_NUM_THREADS
