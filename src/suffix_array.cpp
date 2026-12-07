@@ -316,6 +316,136 @@ std::vector<I> find_lms_positions(const std::vector<std::uint8_t>& ls, std::vect
     return lms;
 }
 
+// Induce rule for one element: v was read from slot i of sa. Returns the
+// symbol c1 = s[v - 1] if v - 1 has the type the scan places (L for the
+// left-to-right scan, S for the right-to-left one), otherwise -1.
+// The type of v - 1 is derived from the neighbouring characters c1 and
+// c0 = s[v] (one memory access instead of a second random read of a type
+// array). When c1 == c0, v - 1 has the type of v, and that is known from the
+// slot i: slots below sum_s[c0] are the L-part of bucket c0, the rest its S-part.
+template <class T, class I>
+inline I induced_symbol(bool l_scan, const T* s, const I* sum_s, I v, I i) {
+    if (v < 1) return -1;
+    const T c1 = s[v - 1];
+    const T c0 = s[v];
+    const bool take = l_scan ? (c1 > c0 || (c1 == c0 && i < sum_s[c0]))
+                             : (c1 < c0 || (c1 == c0 && i >= sum_s[c0]));
+    return take ? static_cast<I>(c1) : I{-1};
+}
+
+// Serial induce scan (one function for both directions, like the parallel one).
+template <class T, class I>
+void induce_scan_serial(bool l_scan, const T* s, I n, const I* sum_s, I* sa, I* buf) {
+    if (l_scan) {
+        for (I i = 0; i < n; ++i) {
+            const I v = sa[i];
+            const I c = induced_symbol(true, s, sum_s, v, i);
+            if (c >= 0) sa[buf[c]++] = v - 1;
+        }
+    } else {
+        for (I i = n - 1; i >= 0; --i) {
+            const I v = sa[i];
+            const I c = induced_symbol(false, s, sum_s, v, i);
+            if (c >= 0) sa[--buf[c + 1]] = v - 1;
+        }
+    }
+}
+
+#ifdef _OPENMP
+// Pipelined induce scan (OpenMP tasks). A scan reads its own writes and the
+// order of the bucket pointers decides the result, so the placement stays
+// sequential; what runs in parallel is the expensive part: reading s[v - 1],
+// s[v] at random positions. The scan is cut into blocks of kInduceBlock slots
+// (counted from the left for the L-scan, from the right for the S-scan) and
+// every block k gets two tasks:
+//   prepare(k): the whole team computes induced_symbol for every slot of the
+//               block into a ring buffer (taskloop);
+//   place(k):   one thread, in scan order, places v - 1 using the prepared
+//               symbol.
+// Dependences: place(k) after prepare(k) and after place(k - 1) (scan order);
+// prepare(k + ring) after place(k) (they share a ring slot). So while one
+// thread places block k, the others already prepare blocks k + 1, k + 2.
+// A slot written by place after it could have been prepared is marked dirty
+// and recomputed by place; the result is identical to the serial scan.
+// prepare reads sa while place writes it, so those accesses are atomic (plain
+// loads and stores on x86, but without a data race in the C++ sense).
+constexpr std::size_t kInduceBlock = std::size_t{1} << 16;
+constexpr int kInduceRing = 3;  // more blocks ahead -> more stale (dirty) slots
+constexpr std::size_t kParallelInduceThreshold = 4 * kInduceBlock;
+// One thread places, the rest prepare: with 2 threads a single helper does not
+// cover the task overhead (measured: slower than the serial scan on both inputs).
+constexpr int kMinInduceThreads = 4;
+
+template <class T, class I>
+void induce_scan_parallel(bool l_scan, const T* s, I n, const I* sum_s, I* sa, I* buf, I* code,
+                          std::uint8_t* dirty) {
+    const I block = static_cast<I>(kInduceBlock);
+    const I ring = kInduceRing;
+    const I blocks = (n + block - 1) / block;
+    const int team = omp_get_max_threads();
+    // Dependence objects: one per ring slot, one for the order of place tasks.
+    char slot_dep[kInduceRing] = {};
+    char* const dep = slot_dep;
+    char order = 0;
+
+#pragma omp parallel default(none) shared(order) \
+    firstprivate(l_scan, s, n, sum_s, sa, buf, code, dirty, block, ring, blocks, team, dep)
+#pragma omp single
+    for (I k = 0; k < blocks; ++k) {
+        const I slot = k % ring;
+        const I begin = l_scan ? k * block : std::max<I>(0, n - (k + 1) * block);
+        const I end = l_scan ? std::min<I>(n, (k + 1) * block) : n - k * block;
+        I* const c = code + static_cast<std::size_t>(slot) * kInduceBlock;
+        std::uint8_t* const d = dirty + static_cast<std::size_t>(slot) * kInduceBlock;
+
+#pragma omp task default(none) depend(out: dep[slot]) \
+    firstprivate(l_scan, s, sum_s, sa, c, begin, end, team)
+        {
+            // taskloop ends with an implicit taskgroup: prepare(k) is finished
+            // only when all chunks of the block are.
+#pragma omp taskloop default(none) num_tasks(team) firstprivate(l_scan, s, sum_s, sa, c, begin)
+            for (I j = begin; j < end; ++j) {
+                I v;
+#pragma omp atomic read
+                v = sa[j];
+                c[j - begin] = induced_symbol(l_scan, s, sum_s, v, j);
+            }
+        }
+
+#pragma omp task default(none) depend(in: dep[slot]) depend(inout: order) \
+    firstprivate(l_scan, s, n, sum_s, sa, buf, c, d, dirty, block, ring, k, begin, end)
+        {
+            // Writes into blocks k .. k + ring - 1 may hit slots that are
+            // already (being) prepared: those are marked dirty.
+            const long long reach = static_cast<long long>(k + ring) * block;
+            const I window_hi = static_cast<I>(std::min<long long>(reach, n));      // L-scan
+            const I window_lo = static_cast<I>(std::max<long long>(n - reach, 0));  // S-scan
+            const I step = l_scan ? 1 : -1;
+            const I first = l_scan ? begin : end - 1;
+            const I last = l_scan ? end : begin - 1;
+            for (I j = first; j != last; j += step) {
+                const I v = sa[j];  // only place tasks write sa, one at a time
+                I sym = c[j - begin];
+                if (d[j - begin]) {
+                    d[j - begin] = 0;
+                    sym = induced_symbol(l_scan, s, sum_s, v, j);
+                }
+                if (sym < 0) continue;
+                const I p = l_scan ? buf[sym]++ : --buf[sym + 1];
+#pragma omp atomic write
+                sa[p] = v - 1;
+                if (l_scan ? p < window_hi : p >= window_lo) {
+                    const I kb = l_scan ? p / block : (n - 1 - p) / block;
+                    const I kb_begin = l_scan ? kb * block : std::max<I>(0, n - (kb + 1) * block);
+                    dirty[static_cast<std::size_t>(kb % ring) * kInduceBlock +
+                          static_cast<std::size_t>(p - kb_begin)] = 1;
+                }
+            }
+        }
+    }
+}
+#endif
+
 // ---------------------------------------------------------------------------
 // SA-IS (induced sorting), O(n) time. Works on any character type T whose
 // values are in [0, upper]. I is the index type: std::int32_t for texts that
@@ -360,7 +490,19 @@ std::vector<I> sa_is(const T* s, I n, I upper) {
     }
 
     std::vector<I> buf(static_cast<std::size_t>(upper) + 1);
-    const auto induce = [&](const std::vector<I>& lms) {
+#ifdef _OPENMP
+    // Pipelined scans need several threads and enough blocks to pay off.
+    // Ring buffers (~1 MB) are allocated here, outside any parallel region.
+    const bool parallel_induce = omp_get_max_threads() >= kMinInduceThreads &&
+                                 static_cast<std::size_t>(n) >= kParallelInduceThreshold;
+    std::vector<I> code(parallel_induce ? kInduceRing * kInduceBlock : 0);
+    std::vector<std::uint8_t> dirty(parallel_induce ? kInduceRing * kInduceBlock : 0, 0);
+#endif
+    // always_inline: with the parallel branch the lambda grew, GCC stopped
+    // inlining it into sa_is, and the serial path (1 thread) got ~7 % slower
+    // on the whole SA phase (measured; the out-of-line lambda reaches every
+    // captured variable through the closure).
+    const auto induce = [&](const std::vector<I>& lms) __attribute__((always_inline)) {
         // Stays sequential: the compiler turns this into memset, which writes
         // large blocks faster than a parallel loop of ordinary stores (measured).
         std::fill(sa.begin(), sa.end(), I{-1});
@@ -369,17 +511,23 @@ std::vector<I> sa_is(const T* s, I n, I upper) {
             if (d == n) continue;
             sa[buf[s[d]]++] = d;
         }
+        // Types of the induced suffixes come from induced_symbol (no random
+        // read of ls).
         std::copy(sum_l.begin(), sum_l.end(), buf.begin());
-        sa[buf[s[n - 1]]++] = n - 1;
-        for (I i = 0; i < n; ++i) {
-            const I v = sa[i];
-            if (v >= 1 && !ls[v - 1]) sa[buf[s[v - 1]]++] = v - 1;
+        sa[buf[s[n - 1]]++] = n - 1;  // the last suffix is always L-type
+#ifdef _OPENMP
+        if (parallel_induce) {
+            induce_scan_parallel(true, s, n, sum_s.data(), sa.data(), buf.data(), code.data(),
+                                 dirty.data());
+            std::copy(sum_l.begin(), sum_l.end(), buf.begin());
+            induce_scan_parallel(false, s, n, sum_s.data(), sa.data(), buf.data(), code.data(),
+                                 dirty.data());
+            return;
         }
+#endif
+        induce_scan_serial(true, s, n, sum_s.data(), sa.data(), buf.data());
         std::copy(sum_l.begin(), sum_l.end(), buf.begin());
-        for (I i = n - 1; i >= 0; --i) {
-            const I v = sa[i];
-            if (v >= 1 && ls[v - 1]) sa[--buf[s[v - 1] + 1]] = v - 1;
-        }
+        induce_scan_serial(false, s, n, sum_s.data(), sa.data(), buf.data());
     };
 
     // Stays a sequential fill (memset), as in induce.

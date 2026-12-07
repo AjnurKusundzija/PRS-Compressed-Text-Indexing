@@ -167,6 +167,22 @@ pripadaju (svi pripadaju induce skenovima).
   ~12,7 s → gornja granica ubrzanja faze 12,7 / 7,66 ≈ **1,65×**, realno (laki dijelovi ~2–3×)
   ≈ 1,25–1,35×. Uz induce ubrzan ~2× faza bi mogla doći do ≈ 2–2,3×.
 
+## Nova serijska referenca: tip sufiksa iz susjednih slova (2026-12-07)
+
+Tokom rada na SA-IS-u nađena je **serijska** optimizacija induce skenova (opis u
+[results.md](results.md#korak-5-serijska-optimizacija-induce-a-tip-iz-susjednih-slova)):
+tip od `v-1` se računa iz `s[v-1]` i `s[v]` umjesto drugog nasumičnog čitanja `ls[v-1]`.
+Ona mijenja i `release` build, pa je od tada serijska referenca za ubrzanja SA-IS-a:
+
+| Ulaz | SA prije | SA poslije | Ukupno prije | Ukupno poslije |
+|---|---|---|---|---|
+| periodični 100 MB (medijan od 5) | 2,519 s | **2,460 s** | 2,894 s | **2,832 s** |
+| nasumični 100 MB (medijan od 3) | 13,356 s | **11,502 s** | 14,314 s | **12,465 s** |
+
+Vrijednosti „prije“ su `release` iz sesije SA-IS koraka 4 (kod sa paralelizovanim dijelovima,
+koji u `release` buildu rade serijski). Sekcije 1 i 2 u results.md (BWT, C tabela) se ne mijenjaju
+— trik ne dira te faze.
+
 ## Uočeni problem okruženja: pogrešan `libstdc++-6.dll`
 
 `fm_index_cli.exe` dinamički linkuje `libstdc++-6.dll` i `libgcc_s_seh-1.dll`. U sistemskom PATH-u

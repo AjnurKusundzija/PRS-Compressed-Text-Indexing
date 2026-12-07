@@ -375,3 +375,174 @@ Stanje nakon koraka 4 (S(p) prema `release` iz iste sesije):
 - **Amdahl nakon koraka 4 (nasumični, 6 niti, SA ≈ 10,1 s):** induce skenovi (~7,7 s) su
   ~76 % preostalog vremena faze. Laki dijelovi su iscrpljeni — i beskonačno brzi ne bi
   spustili fazu ispod ~7,9 s. Dalji napredak zahtijeva paralelizaciju induce skenova.
+
+### Eksperiment: paralelni induce sa blokovima (odloženo)
+
+Induce sken čita vlastite upise (`sa[i]` je možda upisan ranije u istom skenu), a redoslijed
+upisa u bucket (`buf[c]++`) određuje rezultat, pa se ne može podijeliti na niti po indeksu.
+Isprobana je ideja iz literature (*block-buffered induce*) kao zaseban dijagnostički program
+(van repozitorija; serijski SA-IS, svaki sken urađen originalno i novim načinom, rezultat
+uvijek identičan): sken se dijeli na blokove; **priprema** (paralelno) za svako mjesto bloka
+čita `v = sa[j]` i nasumično `s[v-1]`/`ls[v-1]`, **smještanje** (sekvencijalno, redom skena)
+upisuje u `sa` pomoću pripremljenih podataka; mjesta upisana nakon pripreme se obrađuju
+direktno („živa“). Mjereno je vrijeme samih skenova u odnosu na originalne iz istog pokretanja:
+
+| Varijanta (6 niti) | Nasumični | Periodični |
+|---|---|---|
+| priprema pa smještanje, blok 256K | 1,27× | 0,44× |
+| preklapanje faza (`task depend` + `taskloop`), prsten od 12 blokova | 1,33× | 0,62× |
+| preklapanje, prsten od 3 bloka, blok 128K | **1,87×** | **0,79×** |
+
+- „Živih“ mjesta je 0,1–3 % — redoslijed skena nije problem. Problem je što je i
+  **smještanje** skupo (nasumični upisi u `sa`, *read-for-ownership*), pa postaje novi
+  sekvencijalni dio; preklapanje faza ga sakriva samo djelimično. Veći prsten je gori:
+  priprema daleko unaprijed zastari (15–26 % živih mjesta).
+- Na periodičnom ulazu originalni sken već pogađa keš, pa dodatni posao (pripremljeni podaci
+  iz keša druge jezgre, oznake) uvijek gubi; sa 1 niti 0,51×.
+- Odluka: **odloženo**. Prije toga je isprobana jeftinija, serijska ideja (korak 5), koja
+  pomaže na oba ulaza i smanjuje upravo ona nasumična čitanja koja bi priprema skrivala.
+
+### Korak 5: serijska optimizacija induce-a (tip iz susjednih slova)
+
+Svaki induce korak za element `v` čita **dva** nasumična mjesta: tip `ls[v-1]` i slovo
+`s[v-1]`. Tip se može izračunati iz slova: `v-1` je S ako je `s[v-1] < s[v]`, L ako je
+`s[v-1] > s[v]`, a ako su jednaka, ima tip od `v`. Tip od `v` je poznat iz mjesta `i` na kojem
+je `v` pročitan: mjesta ispod `sum_s[c0]` su L-dio bucketa slova `c0 = s[v]`, ostala S-dio.
+`s[v-1]` i `s[v]` su susjedni bajtovi (isto učitavanje iz memorije), a `sum_s` na glavnom nivou
+ima 256 elemenata (uvijek u kešu). Nema dodatne memorije; `ls` ostaje (trebaju ga klasifikacija,
+histogram, detekcija LMS), samo ga induce više ne čita.
+
+**Ovo nije paralelizacija** — ubrzava i serijski `release` build. Zato je od ovog koraka
+serijska referenca nova (vidi [baseline.md](baseline.md#nova-serijska-referenca-tip-sufiksa-iz-susjednih-slova-2026-12-07)),
+a ubrzanje od niti se računa prema njoj; ranije tabele ove sekcije su računate prema staroj.
+
+- Dijagnostika (zaseban program, samo skenovi, serijski): nasumični 1,66×, periodični 1,13×.
+- U pravom programu (serijski SA): nasumični 13,356 → 11,502 s (**−1,85 s, 1,16×**), periodični
+  2,519 → 2,460 s (−0,06 s, 1,02×). Induce na nasumičnom ulazu je tako ~7,7 → ~5,9 s (~1,3×).
+  Dobitak je manji od dijagnostike, jer su tamo skenovi trajali 11,4 s naspram ~7,7 s u pravom
+  programu (drugačiji program, druga kopija SA u memoriji) — dijagnostika je dobro pokazala
+  **da li** ideja pomaže, ali iznos se mora izmjeriti u pravom programu.
+
+#### Mjerenje (stanje nakon koraka 5)
+
+Nasumični ulaz (medijan od 3; 12 niti ponovljeno u drugoj sesiji jer je u prvoj računar bio
+opterećen — učitavanje i Rank, koji ne zavise od broja niti, bili su ~2× sporiji; 6 niti u
+istoj ponovljenoj sesiji: 8,570 s, potvrđeno):
+
+| Build / niti | SA [s] | S(p) | E(p) | Ukupno [s] | S(p) ukupno |
+|---|---|---|---|---|---|
+| `release` (nova ref.) | 11,502 | 1,00 | — | 12,465 | 1,00 |
+| `omp-release`, 1 | 11,726 | 0,98 | 0,98 | 12,744 | 0,98 |
+| `omp-release`, 2 | 9,606 | 1,20 | 0,60 | 10,340 | 1,21 |
+| `omp-release`, 4 | 8,724 | 1,32 | 0,33 | 9,347 | 1,33 |
+| `omp-release`, 6 | 8,554 | 1,34 | 0,22 | 9,179 | **1,36** |
+| `omp-release`, 12 | 8,532 | 1,35 | 0,11 | 9,145 | **1,36** |
+
+Periodični ulaz (medijan od 5). Prvi `release` iz sesije je odbačen (SA 2,616 s, sporije nego
+prije koraka 5, dok je isti kod u `omp-release` sa 1 niti bio brži — šum); ponovljen je zajedno
+sa `omp-release`, 1 nit (2,460 s naspram 2,465 s — slaganje kao u ranijim sesijama). Redovi za
+2–12 niti su iz prve sesije:
+
+| Build / niti | SA [s] | S(p) | E(p) | Ukupno [s] | S(p) ukupno |
+|---|---|---|---|---|---|
+| `release` (nova ref.) | 2,460 | 1,00 | — | 2,832 | 1,00 |
+| `omp-release`, 1 | 2,465 | 1,00 | 1,00 | 2,825 | 1,00 |
+| `omp-release`, 2 | 2,252 | 1,09 | 0,55 | 2,568 | 1,10 |
+| `omp-release`, 4 | 2,137 | 1,15 | 0,29 | 2,443 | 1,16 |
+| `omp-release`, 6 | 2,023 | 1,22 | 0,20 | 2,321 | **1,22** |
+| `omp-release`, 12 | 2,012 | 1,22 | 0,10 | 2,338 | 1,21 |
+
+#### Analiza
+
+- **Ukupni napredak od originalne serijske verzije** (`release` prije koraka 5) do 12 niti:
+  nasumični 14,314 → 9,145 s = **1,57×** (trik ~1,15× × niti ~1,36×), periodični
+  2,894 → 2,321 s (6 niti) = **1,25×**.
+- Ubrzanje od niti prema novoj referenci je približno isto kao prije koraka 5 (nasumični
+  1,34× → 1,36×, periodični 1,20× → 1,22×): trik je skratio upravo serijski dio (induce), i to
+  za približno isto apsolutno vrijeme u serijskoj i paralelnoj verziji (~1,6–1,85 s).
+- **Amdahl (nasumični, 6 niti, SA ≈ 8,55 s):** induce skenovi (~5,9 s) su i dalje ~69 %
+  faze. Sljedeći mogući korak je paralelni induce (eksperiment iznad), koji bi se sada
+  nadogradio na korak 5 — njegov potencijal je manji nego prije, jer je dio nasumičnih
+  čitanja koja bi priprema skrivala već uklonjen.
+
+### Korak 6: paralelni induce (protočna obrada blokova, OpenMP taskovi)
+
+Eksperiment iznad je ponovljen na vrh koraka 5 (dijagnostika, samo skenovi, 6 niti, blok 64K,
+prsten 3): nasumični 5,94 → 4,33 s (1,37×), periodični 0,92×, 1 nit 0,50–0,54×. Manje nego
+prije koraka 5 (1,87×), jer je trik već uklonio dio čekanja koje priprema skriva. Ugrađeno:
+
+- **`induced_symbol`** — pravilo koraka 5 u jednoj funkciji; koriste ga i serijski
+  (`induce_scan_serial`) i paralelni sken, pa ne mogu računati različito.
+- **`induce_scan_parallel`** — sken podijeljen na blokove od 65 536 mjesta (L-sken s lijeva,
+  S-sken s desna); za blok `k` dva taska:
+  - **priprema** `task depend(out: dep[slot])` sa `taskloop num_tasks(team)` unutra — cijeli
+    tim računa `induced_symbol` za sva mjesta bloka u prstenasti bafer (nasumična čitanja
+    `s[v-1]`, `s[v]` — to je skupi dio);
+  - **smještanje** `task depend(in: dep[slot]) depend(inout: order)` — jedna nit, redom skena,
+    upisuje `v-1` pomoću pripremljenog simbola (`buf[c]++` ostaje sekvencijalan).
+  - Zavisnosti: smještanje(k) čeka pripremu(k) i smještanje(k−1); priprema(k+3) čeka
+    smještanje(k) (isti bafer). Dok jedna nit smješta blok `k`, ostale pripremaju `k+1`, `k+2`.
+  - Mjesto koje smještanje upiše u blok koji je možda već pripremljen dobija „prljavu“ oznaku i
+    računa se ponovo (~1,5–2,6 % mjesta) → rezultat identičan serijskom.
+  - Priprema čita `sa` dok smještanje piše: `#pragma omp atomic read/write` (na x86 obične
+    instrukcije, ali bez data race-a u smislu C++ standarda).
+  - Mali prsten je namjeran: priprema 12–24 bloka unaprijed zastari (15–26 % prljavih mjesta).
+- Uključuje se samo u OpenMP buildu, za **≥ 4 niti** i nivo SA-IS-a sa ≥ 4 bloka; baferi
+  (~1 MB) se alociraju prije regiona. Sa 2 niti (jedan pomoćnik) je bilo sporije od serijskog
+  skena na oba ulaza (nasumični SA 11,37 s naspram 9,61 s).
+- **Usporenje serijskog puta bez promjene serijskog koda:** prva verzija je sa 1 niti bila
+  ~0,2 s (≈ 7 %) sporija od `release` na periodičnom ulazu. Uzrok: lambda `induce` je zbog
+  paralelne grane postala veća i GCC je više nije ugrađivao (*inline*) u `sa_is` (u objektnom
+  fajlu postoji zaseban `operator()`), pa su zarobljene promjenljive dohvatane preko
+  reference. Rješenje: `__attribute__((always_inline))` na lambdi; isprobano bez efekta i
+  vraćeno: `noinline` na paralelnoj funkciji, `always_inline` na `induced_symbol`. Pouka:
+  dodavanje paralelnog koda može usporiti serijski put — mjeriti i sa 1 niti.
+
+#### Mjerenje (stanje nakon koraka 6)
+
+Nasumični ulaz (medijan od 3; `release` mjeren dvaput: 11,628 / 11,698 s, koristi se prvi):
+
+| Build / niti | SA [s] | S(p) | E(p) | Ukupno [s] | S(p) ukupno |
+|---|---|---|---|---|---|
+| `release` | 11,628 | 1,00 | — | 12,594 | 1,00 |
+| `omp-release`, 1 | 12,312 | 0,94 | 0,94 | 13,329 | 0,94 |
+| `omp-release`, 2 | 10,530 | 1,10 | 0,55 | 11,265 | 1,12 |
+| `omp-release`, 4 | 6,800 | 1,71 | 0,43 | 7,420 | 1,70 |
+| `omp-release`, 6 | 6,205 | 1,87 | 0,31 | 6,811 | **1,85** |
+| `omp-release`, 12 | 6,244 | 1,86 | 0,16 | 6,858 | 1,84 |
+
+Periodični ulaz (medijan od 5). `release` iz ove sesije (2,691 s) je odbačen kao šum — isti
+serijski kod je u prethodnoj sesiji dao 2,460 s, `omp-release` sa 1 niti ovdje 2,483 s, a
+kontrolna pokretanja nakon izmjene 2,50–2,56 s; S(p) je računat prema 2,460 / 2,832 s
+(korak 5):
+
+| Build / niti | SA [s] | S(p) | E(p) | Ukupno [s] | S(p) ukupno |
+|---|---|---|---|---|---|
+| `release` (korak 5) | 2,460 | 1,00 | — | 2,832 | 1,00 |
+| `omp-release`, 1 | 2,483 | 0,99 | 0,99 | 2,843 | 1,00 |
+| `omp-release`, 2 | 2,244 | 1,10 | 0,55 | 2,548 | 1,11 |
+| `omp-release`, 4 | 1,975 | 1,25 | 0,31 | 2,277 | 1,24 |
+| `omp-release`, 6 | 1,891 | 1,30 | 0,22 | 2,209 | **1,28** |
+| `omp-release`, 12 | 2,061 | 1,19 | 0,10 | 2,393 | 1,18 |
+
+#### Analiza
+
+- **Najveći pojedinačni dobitak u projektu:** nasumični SA sa 6 niti 8,554 → 6,205 s (−2,35 s),
+  ubrzanje od niti 1,36× → **1,85×**. Od originalne serijske verzije (14,314 s) do 6 niti
+  (6,811 s) izgradnja je **2,10× brža**; periodični 2,894 → 2,209 s = **1,31×**.
+- Dobitak je veći od procjene iz dijagnostike (~1,6 s): dio dolazi od ispravke ugradnje
+  lambde, koja je u prvoj verziji usporavala i paralelni put (prva verzija: SA 7,70 s sa 6 niti).
+- **Od 4 niti** je skok najveći (2 → 4 niti: 10,53 → 6,80 s): tek tada pomoćnici rade
+  (pravilo ≥ 4), a priprema je latencijom ograničena pa joj više niti pomaže.
+- **12 niti nije bolje od 6**; na periodičnom je čak gore (1,891 → 2,061 s, a sa korakom 5 je
+  12 niti bilo 2,012 s). Vjerovatan uzrok (nije izmjeren): sa SMT-om nit koja smješta dijeli
+  jezgru sa pomoćnikom, a smještanje je sekvencijalni dio — svako njegovo usporenje direktno
+  produžava sken. Ograničenje: OpenMP ne daje prenosiv način da se smještanje „zaštiti“
+  (logičke niti se ne razlikuju od fizičkih jezgara), pa je ostavljeno.
+- **1 i 2 niti:** sa 1 niti kontrolna pokretanja (`release` 11,69–11,97 s, `omp-release`
+  11,62–11,68 s) pokazuju da nema razlike; 12,312 s u tabeli je vjerovatno šum. Sa 2 niti
+  (10,53 s; kontrolno 9,91–10,44 s) je ~0,3–0,9 s sporije nego u koraku 5 (9,61 s), iako se
+  izvršava isti serijski induce — razlika između sesija, nije razjašnjena.
+- **Amdahl:** sekvencijalno smještanje (nasumični upisi u `sa`, *read-for-ownership*) je
+  granica ovog pristupa — pomoćnici mogu donijeti podatke, ali upis mora ići strogo redom
+  skena. Zato su induce skenovi u dijagnostici bili ~1,4×, a ne ~p× brži.
