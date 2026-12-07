@@ -11,7 +11,9 @@ param(
     # Comma-separated list. A string, because `powershell -File` passes 1,2,4
     # as one string, which [int[]] would parse as the single number 124.
     [string]$Threads = '1',
-    [int]$Runs = 5
+    [int]$Runs = 5,
+    # Optional pattern: also time backward search and locate for it.
+    [string]$Pattern = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -21,6 +23,7 @@ foreach ($t in $threadCounts) {
 }
 $culture = [System.Globalization.CultureInfo]::InvariantCulture
 $phases = @('Ucitavanje', 'Sufiksni niz', 'BWT', 'C tabela', 'Rank (Occ)', 'Ukupno izgradnja')
+if ($Pattern -ne '') { $phases += @('Backward search', 'Locate') }
 
 function Get-Median([double[]]$values) {
     $sorted = @($values | Sort-Object)
@@ -38,7 +41,7 @@ try {
         foreach ($phase in $phases) { $samples[$phase] = New-Object System.Collections.Generic.List[double] }
         $actual = $null
         for ($run = 0; $run -le $Runs; $run++) {
-            $output = & $Exe --timing $File
+            if ($Pattern -ne '') { $output = & $Exe --timing $File $Pattern } else { $output = & $Exe --timing $File }
             if ($LASTEXITCODE -ne 0) { throw "fm_index_cli failed (exit $LASTEXITCODE)" }
             if ($run -eq 0) { continue }  # warm-up
             foreach ($line in $output) {
