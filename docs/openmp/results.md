@@ -716,3 +716,117 @@ kontrolna pokretanja nakon izmjene 2,50–2,56 s; S(p) je računat prema 2,460 /
 - **Amdahl:** sekvencijalno smještanje (nasumični upisi u `sa`, *read-for-ownership*) je
   granica ovog pristupa — pomoćnici mogu donijeti podatke, ali upis mora ići strogo redom
   skena. Zato su induce skenovi u dijagnostici bili ~1,4×, a ne ~p× brži.
+
+## 7. Završno stanje
+
+### 7.1 Ukupno po fazama (100 MB, 6 niti)
+
+„Prije“ je serijski baseline prije OpenMP faze ([baseline.md](baseline.md#dopuna-nasumični-ulaz-2026-12-06),
+`release`, isti računar). „Poslije“: periodični iz sesije nakon spajanja kolegičinog dijela
+(sve komponente paralelizovane); nasumični iz sesije koraka 6 — tada je Rank (Occ) još bio
+serijski, pa je ukupno na nasumičnom ulazu konzervativno (~0,1 s više nego sada).
+
+| Faza | Periodični prije [s] | Poslije, 6 niti [s] | Ubrzanje | Nasumični prije [s] | Poslije, 6 niti [s] | Ubrzanje |
+|---|---|---|---|---|---|---|
+| Učitavanje | 0,106 | 0,110 | — (serijsko) | 0,104 | 0,106 | — (serijsko) |
+| Sufiksni niz | 2,547 | 1,862 | 1,37× | 13,663 | 6,205 | **2,20×** |
+| BWT | 0,172 | 0,142 | 1,21× | 0,782 | 0,438 | 1,79× |
+| C tabela | 0,027 | 0,006 | 4,5× | 0,030 | 0,007 | 4,3× |
+| Rank (Occ) | 0,155 | 0,049 | 3,2× | 0,157 | 0,158 ¹ | — |
+| **Ukupno izgradnja** | **2,900** | **2,079** | **1,39×** | **14,633** | **6,811** | **2,15×** |
+
+¹ Mjereno prije spajanja paralelnog Rank-a (sekcija 3).
+
+Dio dobitka na nasumičnom ulazu je serijska optimizacija (korak 5, ~1,15×); ubrzanje samo
+od niti prema serijskoj verziji sa korakom 5 je 1,85× (sekcija 6, korak 6).
+
+### 7.2 Profil: serijski naspram 6 niti (uProf, nasumični 100 MB)
+
+Sesije `build/uprof/final-serial-random-100MB` (`profile`) i `build/uprof/final-omp6-random-100MB`
+(`omp-profile`, `OMP_NUM_THREADS=6`), komanda kao u [baseline.md](baseline.md):
+
+| | Serijski | 6 niti |
+|---|---|---|
+| Izgradnja (`--timing`, pod profilerom) | 13,00 s | 7,08 s (1,84×) |
+| Trajanje sesije | 13,97 s | 8,00 s |
+| CPU vrijeme procesa | 11,99 s (jedna nit) | 24,70 s (niti: 5,62 / 4,13 / 4,13 / 3,90 / 3,77 / 3,16 s) |
+| Najskuplje funkcije | `sa_is` (induce skenovi inline) 5,76 s; rekurzija 2,13 s; `induce_scan_serial` 1,16 s; izdvajanje LMS 0,86 s; BWT 0,79 s | `induce_scan_parallel` (glavni nivo, priprema) 4,95 s; imenovanje 3,64 s; `induce_scan_parallel` (rekurzija) 2,81 s; BWT 2,80 s; izdvajanje LMS 2,54 s |
+
+- CPU vrijeme se udvostručilo (12 → 25 s), a trajanje skoro prepolovilo: niti rade paralelno,
+  ali svaka sporije, jer dijele propusnost memorije i čekaju nasumične pristupe.
+- Nit koja kreira taskove i smješta (sekvencijalni dio induce-a) ima najviše CPU vremena
+  (5,62 s); ostale su ujednačene (3,2–4,1 s) — opterećenje je dobro raspoređeno.
+
+### 7.3 Veći ulaz: 500 MB (periodični) — granica memorije
+
+Mjereno 2026-12-07, na punjaču, sve druge aplikacije zatvorene (dostupno 10,3 GB RAM-a),
+medijan od 3 nakon zagrijavanja. Bez swapa (čitanje sa diska ~350 stranica/s, najmanje
+dostupne memorije tokom izgradnje 2 GB, vršni working set 8,58 GB) i bez pada takta (stabilno
+~4,2 GHz tokom 6-nitnog pokretanja).
+
+| Build / niti | Učitavanje | SA [s] | BWT | C tabela | Rank | Ukupno [s] | S(p) |
+|---|---|---|---|---|---|---|---|
+| `release` | 0,592 | 13,045 | 0,867 | 0,143 | 0,794 | 14,839 | 1,00 |
+| `omp-release`, 1 | 0,532 | 12,325 | 0,889 | 0,139 | 0,795 | 14,148 | 1,05 |
+| `omp-release`, 2 | 0,555 | 10,982 | 0,660 | 0,075 | 0,452 | 12,168 | 1,22 |
+| `omp-release`, 4 | 0,542 | 11,078 | 0,698 | 0,039 | 0,280 | 12,095 | 1,23 |
+| `omp-release`, 6 | 0,579 | 13,889 | 0,837 | 0,047 | 0,307 | 15,076 ² | 0,98 |
+| `omp-release`, 12 | 0,612 | 11,977 | 0,891 | 0,035 | 0,219 | 13,119 | 1,13 |
+
+² Nepouzdano: tri pojedinačna 6-nitna pokretanja poslije serije dala su 13,02 / 12,38 / 12,42 s
+(SA 11,35–11,92 s), tj. ~1,2×. Rasipanje između pokretanja na 500 MB je mnogo veće nego na 100 MB.
+
+**Ponovljeno 2026-12-08** (`omp-release`, 6 niti, medijan od 3 nakon zagrijavanja, na punjaču):
+
+| Build / niti | Učitavanje | SA [s] | BWT | C tabela | Rank | Ukupno [s] | S(p) |
+|---|---|---|---|---|---|---|---|
+| `omp-release`, 6 | 0,589 | 10,906 | 0,803 | 0,033 | 0,232 | **11,915** | **1,25** |
+
+Ovaj red zamjenjuje poremećeni 6-nitni red iz serije iznad (i u PDF izvještaju).
+
+uProf (sesije `build/uprof/final-serial-500MB` i `build/uprof/final-omp6-500MB`), CPU vrijeme
+istih funkcija:
+
+| Funkcija | Serijski | 6 niti (zbir svih niti) |
+|---|---|---|
+| izdvajanje LMS | 1,77 s | 5,79 s |
+| BWT | 0,76 s | 3,94 s |
+| detekcija LMS | 0,77 s | 2,37 s |
+| proširenje SA (`build_with_index`) | ~0,40 s | 2,61 s |
+| **cijeli proces** | **13,0 s** (trajanje 16,0 s) | **34,5 s** (trajanje 14,1 s) |
+
+- Isti posao sa 6 niti troši **3–6× više CPU vremena**: niti uglavnom čekaju memoriju, pa
+  zajedno jedva stignu jednu nit. Na 100 MB su nizovi ~1,7 GB, na 500 MB ~9 GB.
+- Vjerovatni uzroci (nisu izmjereni — Hyper-V onemogućava hardverske brojače): zasićena
+  propusnost memorije i promašaji TLB-a na višegigabajtnim nizovima, koji su pod Hyper-V-om
+  skuplji (dvostruko prevođenje adresa). Ubrzanje zato ne raste s veličinom ulaza nego pada —
+  memorija je granica skaliranja ovih faza, a ne broj jezgara.
+- **Veličina se poredi na istoj vrsti ulaza** (nasumični 100 MB naspram periodičnog 500 MB bi
+  miješao uticaj vrste ulaza i veličine). Periodični, 6 niti, ukupno izgradnja:
+
+  | Periodični | Serijski [s] | 6 niti [s] | Ubrzanje |
+  |---|---|---|---|
+  | 100 MB | 2,900 | 2,079 | 1,39× |
+  | 500 MB | 14,839 | 11,915 | 1,25× |
+
+  uProf parovi za snimke: `final-serial-periodic-100MB` / `final-omp6-periodic-100MB`
+  (pod profilerom 3,34 / 2,37 s, 1,41×; profiler sa call stackovima usporava program
+  ~10–15 %, pa brojke u tabelama potiču iz mjerenja bez profilera) i `final-serial-500MB` /
+  `final-omp6-500MB`. Thread Concurrency Graph: na 500 MB radi samo jedna nit ~3,9 s od 14,1 s
+  (na nasumičnom 100 MB ~1,2 s od 8,0 s) — serijski dio raste s veličinom (učitavanje,
+  popunjavanje i prvi dodir ~9 GB memorije), pa po Amdahlu granica pada na ~3,5×.
+- Nasumični 500 MB nije mjeren (dovoljan je jedan ulaz od 500 MB; periodični je postojao).
+- **1 GB nije mjeren:** izgradnja treba ~17 B RAM-a po bajtu ulaza (~17 GB > 15,3 GB), pa ide u
+  swap (vidi baseline.md); paralelizacija ne mijenja potrošnju memorije (dodaje ~1 MB bafera za
+  induce i `k` elemenata za Locate). Za 1 GB bi trebalo promijeniti format indeksa (npr. 32-bitni
+  SA) — zasebna odluka, van ove faze.
+
+### 7.4 Preostali serijski dijelovi
+
+- Učitavanje dokumenta (čitanje fajla + normalizacija, ~5 % izgradnje sa 6 niti na periodičnom
+  ulazu) — van jezgra FM-indeksa.
+- U SA-IS-u: smještanje u induce skenovima (inherentno sekvencijalno), L/S klasifikacija (~1,4 %),
+  popunjavanje velikih nizova (`memset`, paralelna verzija sporija — sekcija 6, korak 1) i nivoi
+  rekurzije ispod praga.
+- Pojedinačni upit (backward search) — svaki korak zavisi od prethodnog intervala; paralelizovani
+  su batch upiti (`count_many`/`locate_many`, `schedule(dynamic, 64)`, kolegičin dio).

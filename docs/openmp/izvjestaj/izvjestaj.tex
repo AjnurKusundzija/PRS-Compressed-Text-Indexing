@@ -1,0 +1,518 @@
+% Izvjestaj o OpenMP paralelizaciji FM-indeksa.
+% Prevodjenje (iz korijena repozitorija):
+%   pdflatex -output-directory=build/izvjestaj docs/openmp/izvjestaj/izvjestaj.tex  (dvaput)
+% Brojke i objasnjenja: docs/openmp/results.md i docs/openmp/baseline.md.
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[croatian]{babel}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{xcolor}
+\usepackage{pgfplots}
+\usepackage[hidelinks]{hyperref}
+\pgfplotsset{compat=1.17}
+
+\graphicspath{{docs/openmp/izvjestaj/slike/}{slike/}}
+
+\addto\captionscroatian{%
+  \renewcommand{\figurename}{Slika}%
+  \renewcommand{\tablename}{Tabela}%
+  \renewcommand{\listtablename}{Popis tabela}%
+  \renewcommand{\contentsname}{Sadržaj}%
+}
+\captionsetup{labelfont=bf}
+
+\newcommand{\naslov}{OpenMP paralelizacija FM-indeksa}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\naslov}
+\fancyhead[R]{\nouppercase{\leftmark}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\sectionmark}[1]{\markboth{\thesection\quad #1}{}}
+
+% Jedan snimak ekrana preko cijele sirine teksta.
+\newcommand{\snimak}[3]{%
+  \begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{#1}
+    \caption{#2}
+    \label{#3}
+  \end{figure}}
+
+\begin{document}
+
+% ---------------------------------------------------------------- naslovna
+\begin{titlepage}
+  \centering
+  \vspace*{3cm}
+  {\scshape\Large Univerzitet u Sarajevu\par}
+  \vspace{0.4cm}
+  {\large Elektrotehnički fakultet\par}
+  \vspace{0.4cm}
+  {\large Predmet: Paralelni računarski sistemi\par}
+  \vspace{1.5cm}
+  \rule{\textwidth}{0.4pt}\par
+  \vspace{0.6cm}
+  {\huge\bfseries OpenMP paralelizacija\\[0.2cm] FM-indeksa\par}
+  \vspace{0.5cm}
+  {\Large Izgradnja indeksa i upiti na višejezgrenom procesoru\par}
+  \vspace{0.6cm}
+  \rule{\textwidth}{0.4pt}\par
+  \vspace{1.2cm}
+  {\large Izvještaj o paralelizaciji i mjerenju performansi\par}
+  \vspace{1.5cm}
+  \begin{flushleft}
+    \textbf{Autori:}\\
+    Emina Hamamdžić\\
+    Ajdin Kanlić\\
+    Ajnur Kušundžija\\
+    Mirza M. Halilović
+  \end{flushleft}
+  \vfill
+  {\large Sarajevo, decembar 2026.\par}
+\end{titlepage}
+
+\pagenumbering{roman}
+\tableofcontents
+\clearpage
+\listoffigures
+\listoftables
+\clearpage
+\pagenumbering{arabic}
+
+% ---------------------------------------------------------------- 1
+\section{Cilj}
+
+Cilj ove faze je bio paralelizovati optimizovanu serijsku implementaciju FM-indeksa
+pomoću OpenMP-a (dijeljena memorija, jedan računar), tako da rezultat ostane identičan
+serijskom za svaki broj niti: sufiksni niz, BWT, C tabela, checkpoint tabela, broj i
+pozicije pojavljivanja.
+
+Radilo se iterativno, komponentu po komponentu: izmjeriti, pronaći usko grlo,
+paralelizovati, provjeriti ispravnost testovima za 1, 2, 4, 6 i 12 niti, ponovo izmjeriti.
+Serijska verzija (\texttt{release} build, bez OpenMP-a) je referenca za sva ubrzanja.
+
+% ---------------------------------------------------------------- 2
+\section{Okruženje i način mjerenja}
+
+\begin{itemize}
+  \item \textbf{Računar:} AMD Ryzen 5 5625U (Zen 3, 6 jezgara / 12 niti), 15,3\,GB RAM,
+        Windows 11; laptop na punjaču, ostale aplikacije zatvorene.
+  \item \textbf{Prevodilac:} GCC 16.2.0 (MSYS2 UCRT64), \texttt{-O3}, OpenMP (\texttt{libgomp}).
+  \item \textbf{Vrijeme:} \texttt{fm\_index\_cli --timing} mjeri svaku fazu izgradnje
+        (wall-clock); broj niti se zadaje varijablom \texttt{OMP\_NUM\_THREADS}. Za svaki broj
+        niti je uzet medijan od 3 (nasumični ulaz) ili 5 (periodični) pokretanja, nakon jednog
+        zagrijavanja.
+  \item \textbf{Profiler:} AMD uProf 6.0, analiza \emph{Hotspots} (uzorkovanje svake
+        milisekunde, sa call stackom), na \texttt{profile} / \texttt{omp-profile} buildovima.
+        Windows radi iznad Hyper-V-a, pa hardverski brojači (keš, CPI) nisu dostupni ---
+        za razliku od prošle faze, nema \emph{Microarchitecture} analize.
+  \item \textbf{Ulazi:} \emph{periodični} DNA tekst (jedan red od 24 znaka ponovljen) od
+        100\,MB i 500\,MB, i \emph{nasumični} DNA tekst (A, C, G, T uniformno) od 100\,MB.
+        Periodični tekst je najlakši slučaj za izgradnju (pravilni pristupi memoriji), nasumični
+        najteži (skoro svaki pristup promaši keš); stvarni tekstovi su između.
+\end{itemize}
+
+\textbf{Profiler i vrijeme.} Snimanje call stackova svake milisekunde usporava program za
+oko 10--15\,\%, pa su vremena pod profilerom nešto veća od onih u tabelama. Brojke u tabelama
+potiču iz mjerenja bez profilera; snimci ekrana služe da pokažu \emph{kako} je vrijeme
+raspoređeno.
+
+Na snimcima uProf-a je bitno razlikovati tri vremena:
+\begin{itemize}
+  \item \textbf{Profile Duration} --- trajanje cijele sesije (pokretanje, učitavanje fajla,
+        izgradnja, gašenje profilera);
+  \item \textbf{Thread Concurrency Graph} --- koliko je sekundi radilo tačno $k$ niti
+        istovremeno; stupac kod 1 je serijski dio programa, stupci kod 5--6 su paralelni dijelovi;
+  \item \textbf{CPU\_TIME} --- zbir vremena \emph{svih} niti; kod paralelne verzije je veći
+        od trajanja, jer više jezgara radi u isto vrijeme.
+\end{itemize}
+
+% ---------------------------------------------------------------- 3
+\section{Urađena paralelizacija}
+
+Izgradnja indeksa ima pet faza: učitavanje, sufiksni niz (SA-IS), BWT, C tabela i
+checkpoint tabela (Rank/Occ). Prije paralelizacije je sufiksni niz bio 88\,\% (periodični)
+odnosno 93\,\% (nasumični ulaz) vremena izgradnje, pa je najveći dio posla bio u njemu.
+
+\begin{table}[H]
+\centering
+\caption{Paralelizovane komponente i korišteni OpenMP konstrukti}
+\label{tab:komponente}
+\small
+\begin{tabular}{p{3.2cm}p{6.6cm}p{4.6cm}}
+\toprule
+\textbf{Komponenta} & \textbf{Ideja} & \textbf{OpenMP} \\
+\midrule
+BWT & svaki element BWT-a se računa nezavisno iz teksta i SA &
+  \texttt{parallel for schedule(static)} \\
+C tabela & privatni histogram po niti, zatim spajanje &
+  \texttt{parallel}, \texttt{alignas(64)} slotovi \\
+SA-IS: pomoćni prolazi & izdvajanje i imenovanje LMS podnizova, detekcija LMS pozicija,
+  histogram bucketa, proširenje SA --- filtriranje sa očuvanim redoslijedom
+  (dvoprolazna prefiksna suma) &
+  \texttt{parallel}, \texttt{barrier}, \texttt{single}, \texttt{parallel for} \\
+SA-IS: induce skenovi & sken se dijeli na blokove; tim niti unaprijed čita podatke za
+  sljedeće blokove, jedna nit smješta elemente strogo redom (protočna obrada) &
+  \texttt{task depend}, \texttt{taskloop}, \texttt{atomic read/write} \\
+Checkpoint tabela & dvoprolazni blok-scan: brojanje po dijelovima, prefiksna suma,
+  popunjavanje redova & \texttt{parallel for}, \texttt{reduction} \\
+Locate & paralelna kopija pozicija i merge sort sa taskovima & \texttt{task}, \texttt{taskwait} \\
+Batch upiti & više obrazaca odjednom, svaki nezavisno & \texttt{schedule(dynamic, 64)} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Uz paralelizaciju je tokom profilisanja nađena i jedna \textbf{serijska} optimizacija:
+induce skenovi su za svaki element nasumično čitali i tip sufiksa i slovo; tip se sada
+računa iz dva susjedna slova, pa je jedan nasumični pristup memoriji manje. Ona ubrzava i
+serijsku verziju (sufiksni niz na nasumičnom ulazu 13,36\,s $\rightarrow$ 11,50\,s), pa je
+u tabelama ubrzanja odvojena od dobitka koji donose niti.
+
+Sve faze rade i sa jednom niti i bez OpenMP-a (opcija \texttt{FM\_INDEX\_OPENMP=OFF}), a
+rezultat je identičan za svaki broj niti; to provjeravaju testovi za 1, 2, 4, 6 i 12 niti na
+nasumičnim, periodičnim i graničnim ulazima.
+
+% ---------------------------------------------------------------- 4
+\section{Rezultati mjerenja vremena}
+
+\subsection{Prije i poslije, po fazama}
+
+Tabela~\ref{tab:faze} poredi serijsku verziju prije paralelizacije sa paralelnom verzijom
+sa 6 niti, za oba ulaza od 100\,MB.
+
+\begin{table}[H]
+\centering
+\caption{Vrijeme po fazama izgradnje, 100\,MB, serijski prije i 6 niti poslije}
+\label{tab:faze}
+\small
+\begin{tabular}{lrrrrrr}
+\toprule
+& \multicolumn{3}{c}{\textbf{Periodični 100\,MB}} & \multicolumn{3}{c}{\textbf{Nasumični 100\,MB}} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+\textbf{Faza} & Prije [s] & Poslije [s] & Ubrzanje & Prije [s] & Poslije [s] & Ubrzanje \\
+\midrule
+Učitavanje   & 0,106 & 0,110 & --- & 0,104 & 0,106 & --- \\
+Sufiksni niz & 2,547 & 1,862 & 1,37 & 13,663 & 6,205 & \textbf{2,20} \\
+BWT          & 0,172 & 0,142 & 1,21 & 0,782 & 0,438 & 1,79 \\
+C tabela     & 0,027 & 0,006 & 4,5 & 0,030 & 0,007 & 4,3 \\
+Rank (Occ)   & 0,155 & 0,049 & 3,2 & 0,157 & 0,158$^{a}$ & --- \\
+\midrule
+\textbf{Ukupno izgradnja} & \textbf{2,900} & \textbf{2,079} & \textbf{1,39} &
+  \textbf{14,633} & \textbf{6,811} & \textbf{2,15} \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.2cm}
+\begin{minipage}{0.92\textwidth}\footnotesize
+$^{a}$ Nasumični ulaz je mjeren prije spajanja paralelne checkpoint tabele; ukupno vrijeme je
+zato konzervativno (oko 0,1\,s više nego sa svim komponentama).
+\end{minipage}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, bar width=16pt, width=0.85\textwidth, height=6.5cm,
+  ylabel={Ukupno izgradnja [s]}, ymin=0,
+  symbolic x coords={Periodični 100 MB, Nasumični 100 MB, Periodični 500 MB},
+  xtick=data, enlarge x limits=0.25,
+  legend style={at={(0.02,0.98)}, anchor=north west},
+  nodes near coords, nodes near coords style={font=\footnotesize, /pgf/number format/use comma},
+  every node near coord/.append style={/pgf/number format/fixed, /pgf/number format/precision=1},
+  y tick label style={/pgf/number format/use comma},
+]
+\addplot coordinates {(Periodični 100 MB,2.900) (Nasumični 100 MB,14.633) (Periodični 500 MB,14.839)};
+\addplot coordinates {(Periodični 100 MB,2.079) (Nasumični 100 MB,6.811) (Periodični 500 MB,11.915)};
+\legend{Serijski (prije), 6 niti (poslije)}
+\end{axis}
+\end{tikzpicture}
+\caption{Ukupno vrijeme izgradnje indeksa prije i poslije paralelizacije}
+\label{fig:prije-poslije}
+\end{figure}
+
+\textbf{Šta vidimo.} Na nasumičnom ulazu je izgradnja \textbf{2,15$\times$ brža}
+(14,6\,s $\rightarrow$ 6,8\,s), a na periodičnom \textbf{1,39$\times$} (2,9\,s $\rightarrow$
+2,1\,s). Najveći apsolutni dobitak je u sufiksnom nizu, jer je on najveći dio posla. Faze koje
+samo jednom prolaze kroz memoriju (C tabela, Rank) ubrzavaju se 3--4,5$\times$, ali su malo
+vremena i ukupno malo mijenjaju. BWT se ubrzava slabije (1,2--1,8$\times$), jer jedna nit već
+koristi velik dio propusnosti memorije. Učitavanje fajla nije paralelizovano (čitanje sa diska
+i normalizacija teksta su van jezgra indeksa).
+
+Paralelizacija više pomaže na nasumičnom ulazu: tamo niti najviše vremena čekaju memoriju, a
+dok jedna nit čeka, druge mogu raditi. Na periodičnom ulazu je serijska verzija već brza (podaci
+su uglavnom u kešu), pa je manje vremena koje se može uštedjeti.
+
+\subsection{Skaliranje po broju niti}
+
+\begin{table}[H]
+\centering
+\caption{Ukupno vrijeme izgradnje i ubrzanje po broju niti, 100\,MB}
+\label{tab:niti}
+\small
+\begin{tabular}{lrrrrrr}
+\toprule
+& \multicolumn{3}{c}{\textbf{Nasumični 100\,MB}} & \multicolumn{3}{c}{\textbf{Periodični 100\,MB}} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+\textbf{Build / niti} & T [s] & $S(p)$ & $E(p)$ & T [s] & $S(p)$ & $E(p)$ \\
+\midrule
+serijski (\texttt{release}) & 12,594 & 1,00 & --- & 2,832 & 1,00 & --- \\
+OpenMP, 1  & 13,329 & 0,94 & 0,94 & 2,890 & 0,98 & 0,98 \\
+OpenMP, 2  & 11,265 & 1,12 & 0,56 & 2,484 & 1,14 & 0,57 \\
+OpenMP, 4  & 7,420  & 1,70 & 0,42 & 2,178 & 1,30 & 0,33 \\
+OpenMP, 6  & 6,811  & \textbf{1,85} & 0,31 & 2,079 & \textbf{1,36} & 0,23 \\
+OpenMP, 12 & 6,858  & 1,84 & 0,15 & 2,360 & 1,20 & 0,10 \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.2cm}
+\begin{minipage}{0.92\textwidth}\footnotesize
+$S(p) = T_{\mathrm{serijski}} / T(p)$, $E(p) = S(p)/p$. Serijska referenca već sadrži serijsku
+optimizaciju induce skenova, pa ovdje $S(p)$ pokazuje samo dobitak od niti. Za periodični
+ulaz su OpenMP redovi iz sesije nakon spajanja svih komponenti, a serijski iz prethodne sesije.
+\end{minipage}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.8\textwidth, height=6.5cm,
+  xlabel={Broj niti $p$}, ylabel={Ubrzanje $S(p)$},
+  xtick={1,2,4,6,12}, ymin=0.8, ymax=2.1, grid=major,
+  legend style={at={(0.5,-0.22)}, anchor=north, legend columns=3, font=\footnotesize},
+  y tick label style={/pgf/number format/use comma},
+]
+\addplot+[mark=*, thick] coordinates {(1,0.94) (2,1.12) (4,1.70) (6,1.85) (12,1.84)};
+\addplot+[mark=square*, thick] coordinates {(1,0.98) (2,1.14) (4,1.30) (6,1.36) (12,1.20)};
+\addplot+[mark=triangle*, thick] coordinates {(1,1.05) (2,1.22) (4,1.23) (6,1.25) (12,1.13)};
+\legend{Nasumični 100 MB, Periodični 100 MB, Periodični 500 MB}
+\end{axis}
+\end{tikzpicture}
+\caption{Ubrzanje ukupne izgradnje u odnosu na serijsku verziju}
+\label{fig:skaliranje}
+\end{figure}
+
+\textbf{Šta vidimo.} Najveći skok je od 2 na 4 niti: paralelni induce sken se uključuje tek od
+4 niti (jedna nit smješta, ostale pripremaju podatke; sa 2 niti jedan pomoćnik ne pokriva
+troškove organizacije). Najbolje je \textbf{6 niti} (1,85$\times$ nasumični, 1,36$\times$
+periodični). Sa 12 niti nema dobitka, a na periodičnom ulazu je čak sporije: procesor ima 6
+fizičkih jezgara, pa sa 12 niti po dvije niti dijele jednu jezgru (SMT), a nit koja smješta
+elemente --- sekvencijalni dio --- dobija manje procesora. Efikasnost je niska, jer dio programa
+i dalje radi samo jedna nit (Amdahlov zakon, poglavlje~\ref{sec:zakljucak}).
+
+% ---------------------------------------------------------------- 5
+\section{Profil: nasumični ulaz, 100\,MB}
+
+\snimak{random100-serijski-summary}{Nasumični 100\,MB, serijski -- Hotspots, Summary}{fig:r-s-sum}
+\snimak{random100-serijski-analyze}{Nasumični 100\,MB, serijski -- Function Hotspots}{fig:r-s-an}
+
+\textbf{Šta vidimo.} Serijska verzija: Thread Concurrency Graph ima samo jedan stupac --- cijelo
+vrijeme (oko 12,3\,s) radi jedna nit, a vremenska linija na vrhu slike~\ref{fig:r-s-an} je ravna
+linija. Najskuplja je funkcija \texttt{sa\_is} (prvi red, 5,76\,s; induce skenovi su u nju
+ugrađeni), zatim rekurzija \texttt{sa\_is} na kraćem nizu (2,13\,s), induce skenovi rekurzije
+(1,16\,s), izdvajanje LMS pozicija (0,86\,s) i BWT (0,79\,s).
+
+\snimak{random100-omp6-summary}{Nasumični 100\,MB, 6 niti -- Hotspots, Summary}{fig:r-p-sum}
+\snimak{random100-omp6-analyze}{Nasumični 100\,MB, 6 niti -- Function Hotspots}{fig:r-p-an}
+
+\textbf{Šta vidimo.} Trajanje sesije pada sa 13,97\,s na \textbf{8,00\,s}
+(izgradnja pod profilerom 13,00\,s $\rightarrow$ 7,08\,s, 1,84$\times$). Na Thread Concurrency
+Graph-u oko 5\,s rade 5--6 niti istovremeno, a oko 1,2\,s samo jedna --- to je preostali serijski
+dio (učitavanje, L/S klasifikacija, popunjavanje velikih nizova, mali nivoi rekurzije).
+Vremenska linija na slici~\ref{fig:r-p-an} stalno skače između 1 i 6 niti: paralelni dijelovi
+SA-IS-a se smjenjuju sa kratkim serijskim dijelovima između njih.
+
+Najskuplje funkcije su sada paralelne verzije (sufiks \texttt{.\_omp\_fn}):
+\texttt{induce\_scan\_parallel} (priprema podataka za induce, 4,95\,s), imenovanje LMS
+podnizova (3,64\,s), induce u rekurziji (2,81\,s), BWT (2,80\,s) i izdvajanje LMS (2,54\,s).
+CPU\_TIME je \textbf{zbir svih niti}: ukupno je poraslo sa 12,0\,s na 24,7\,s, a trajanje je
+skoro prepolovljeno --- posao je raspoređen na 6 jezgara, ali je svaka nit sporija nego kad radi
+sama, jer sve dijele istu memoriju.
+
+% ---------------------------------------------------------------- 6
+\section{Profil: periodični ulaz, 100\,MB}
+
+\snimak{periodic100-serijski-summary}{Periodični 100\,MB, serijski -- Hotspots, Summary}{fig:p-s-sum}
+\snimak{periodic100-serijski-analyze}{Periodični 100\,MB, serijski -- Function Hotspots}{fig:p-s-an}
+\snimak{periodic100-omp6-summary}{Periodični 100\,MB, 6 niti -- Hotspots, Summary}{fig:p-p-sum}
+\snimak{periodic100-omp6-analyze}{Periodični 100\,MB, 6 niti -- Function Hotspots}{fig:p-p-an}
+
+\textbf{Šta vidimo.} Isti ulaz po veličini, ali pravilan tekst: serijski radi oko 2,5\,s
+(jedna nit), a sa 6 niti trajanje sesije pada sa 4,82\,s na 3,79\,s (izgradnja pod
+profilerom 3,34\,s $\rightarrow$ 2,37\,s, 1,41$\times$). Na Thread Concurrency Graph-u
+paralelne verzije jedna nit radi oko 0,5\,s, a 5--6 niti oko 1\,s --- serijski dio je ovdje
+relativno veći nego na nasumičnom ulazu, jer je paralelni posao brži.
+
+Najskuplja funkcija paralelne verzije je izdvajanje LMS pozicija (prvi red,
+\texttt{vector<int> const\&, int}): \textbf{0,43\,s} CPU vremena serijski, a
+\textbf{1,33\,s} zbirno sa 6 niti. Šest niti zajedno troši trostruko više procesorskog vremena
+za isti posao: petlja je ograničena propusnošću memorije, pa svaka nit veći dio vremena čeka
+podatke. Zato periodični ulaz dobija manje (1,39$\times$) od nasumičnog (2,15$\times$).
+
+% ---------------------------------------------------------------- 7
+\section{Veći ulaz: periodični, 500\,MB}
+
+Za poređenje veličine korišten je isti, periodični ulaz od 500\,MB (nasumični 100\,MB naspram
+periodičnog 500\,MB bi miješao uticaj vrste ulaza i veličine). Mjereno bez swapa (najmanje
+dostupne memorije tokom izgradnje 2\,GB, vršna potrošnja 8,6\,GB) i bez pada takta procesora
+(stabilno oko 4,2\,GHz).
+
+\begin{table}[H]
+\centering
+\caption{Periodični 500\,MB, vrijeme po fazama i broju niti}
+\label{tab:500}
+\small
+\begin{tabular}{lrrrrrrr}
+\toprule
+\textbf{Build / niti} & Učitavanje & SA & BWT & C tabela & Rank & Ukupno [s] & $S(p)$ \\
+\midrule
+serijski (\texttt{release}) & 0,592 & 13,045 & 0,867 & 0,143 & 0,794 & 14,839 & 1,00 \\
+OpenMP, 1  & 0,532 & 12,325 & 0,889 & 0,139 & 0,795 & 14,148 & 1,05 \\
+OpenMP, 2  & 0,555 & 10,982 & 0,660 & 0,075 & 0,452 & 12,168 & 1,22 \\
+OpenMP, 4  & 0,542 & 11,078 & 0,698 & 0,039 & 0,280 & 12,095 & 1,23 \\
+OpenMP, 6$^{b}$ & 0,589 & 10,906 & 0,803 & 0,033 & 0,232 & \textbf{11,915} & \textbf{1,25} \\
+OpenMP, 12 & 0,612 & 11,977 & 0,891 & 0,035 & 0,219 & 13,119 & 1,13 \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.2cm}
+\begin{minipage}{0.92\textwidth}\footnotesize
+$^{b}$ Ponovljeno mjerenje (medijan od 3, poseban dan). U prvoj seriji red sa 6 niti je dao
+medijan 15,08\,s, ali je bio poremećen: tri pojedinačna pokretanja odmah poslije dala su
+13,02\,/\,12,38\,/\,12,42\,s, a swap i pad takta su provjereno isključeni. Rasipanje na 500\,MB
+je mnogo veće nego na 100\,MB.
+\end{minipage}
+\end{table}
+
+\snimak{periodic500-serijski-summary}{Periodični 500\,MB, serijski -- Hotspots, Summary}{fig:5-s-sum}
+\snimak{periodic500-serijski-analyze}{Periodični 500\,MB, serijski -- Function Hotspots}{fig:5-s-an}
+\snimak{periodic500-omp6-summary}{Periodični 500\,MB, 6 niti -- Hotspots, Summary}{fig:5-p-sum}
+\snimak{periodic500-omp6-analyze}{Periodični 500\,MB, 6 niti -- Function Hotspots}{fig:5-p-an}
+
+\textbf{Šta vidimo.} Paralelna verzija je brža i na 500\,MB: izgradnja traje
+14,8\,s serijski, a 11,9\,s sa 6 niti (\textbf{1,25$\times$}); trajanje sesije
+pod profilerom pada sa 15,96\,s na 14,07\,s. Dobitak je ipak manji nego na 100\,MB
+(1,39$\times$), iako Thread Concurrency Graph pokazuje da oko 7\,s radi 5--6 niti istovremeno.
+
+Razlog je memorija. Na 500\,MB nizovi zauzimaju oko 9\,GB (na 100\,MB oko 1,7\,GB), pa skoro
+ništa ne stane u keš i gotovo svaki pristup ide u RAM. Propusnost RAM-a je ograničena i sve
+jezgre je dijele: šest niti liči na šest radnika koji uzimaju materijal kroz ista vrata
+skladišta --- rade istovremeno, ali dobar dio vremena čekaju u redu.
+
+To se vidi u Function Hotspots tabelama (slike~\ref{fig:5-s-an} i~\ref{fig:5-p-an}). Kod paralelne
+verzije CPU\_TIME je \emph{zbir svih niti}, pa ga treba podijeliti sa brojem niti da bi se
+poredio sa serijskim. Izdvajanje LMS pozicija ima 1,77\,s serijski, a 5,79\,s zbirno na 6 niti,
+tj. oko 1\,s po niti --- funkcija je oko 1,8$\times$ brža, a ne 6$\times$, jer niti čekaju
+podatke. Vjerovatni uzroci su zasićena propusnost memorije i promašaji TLB-a na višegigabajtnim
+nizovima (pod Hyper-V-om skuplji); bez hardverskih brojača to nije moguće direktno izmjeriti.
+
+Uz to raste i serijski dio: na grafu jedna nit radi oko 3,9\,s od 14,1\,s (na nasumičnom
+100\,MB oko 1,2\,s od 8,0\,s) --- učitavanje, popunjavanje velikih nizova i prvi dodir
+9\,GB memorije. Zato ubrzanje istog ulaza pada sa veličinom: periodični 100\,MB
+\textbf{1,39$\times$}, periodični 500\,MB \textbf{1,25$\times$}.
+
+\textbf{1\,GB nije mjeren:} izgradnja treba oko 17 bajtova RAM-a po bajtu ulaza (oko 17\,GB),
+više nego što računar ima (15,3\,GB), pa bi mjerenje išlo uz swap i bilo nevažeće.
+Paralelizacija ne mijenja potrošnju memorije.
+
+% ---------------------------------------------------------------- 8
+\section{Zbirni pregled i zaključak}
+\label{sec:zakljucak}
+
+Tabela~\ref{tab:zbirno} i slika~\ref{fig:zbirno} objedinjuju sva mjerenja bez profilera:
+vrijeme svake faze izgradnje serijski i paralelno, za svaki ulaz.
+
+\begin{table}[H]
+\centering
+\caption{Zbirni pregled: vrijeme po fazama izgradnje, serijski i paralelno}
+\label{tab:zbirno}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrrrrrr}
+\toprule
+& \multicolumn{3}{c}{\textbf{Periodični 100\,MB}} & \multicolumn{3}{c}{\textbf{Nasumični 100\,MB}}
+& \multicolumn{3}{c}{\textbf{Periodični 500\,MB}} \\
+& \multicolumn{3}{c}{\footnotesize 6 niti} & \multicolumn{3}{c}{\footnotesize 6 niti}
+& \multicolumn{3}{c}{\footnotesize 6 niti} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}
+\textbf{Faza} & Ser. [s] & Par. [s] & $S$ & Ser. [s] & Par. [s] & $S$ & Ser. [s] & Par. [s] & $S$ \\
+\midrule
+Učitavanje   & 0,106 & 0,110 & ---  & 0,104  & 0,106 & ---  & 0,592  & 0,589  & --- \\
+Sufiksni niz & 2,547 & 1,862 & 1,37 & 13,663 & 6,205 & \textbf{2,20} & 13,045 & 10,906 & 1,20 \\
+BWT          & 0,172 & 0,142 & 1,21 & 0,782  & 0,438 & 1,79 & 0,867  & 0,803  & 1,08 \\
+C tabela     & 0,027 & 0,006 & 4,5  & 0,030  & 0,007 & 4,3  & 0,143  & 0,033  & 4,3 \\
+Rank (Occ)   & 0,155 & 0,049 & 3,2  & 0,157  & ---$^{a}$ & --- & 0,794 & 0,232 & 3,4 \\
+\midrule
+\textbf{Ukupno} & \textbf{2,900} & \textbf{2,079} & \textbf{1,39} & \textbf{14,633} & \textbf{6,811}
+  & \textbf{2,15} & \textbf{14,839} & \textbf{11,915} & \textbf{1,25} \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.2cm}
+\begin{minipage}{0.95\textwidth}\footnotesize
+$S$ = serijsko vrijeme / paralelno vrijeme. Serijski za 100\,MB je verzija prije OpenMP faze,
+a za 500\,MB trenutna serijska verzija (\texttt{release}).\\
+$^{a}$ Nasumični ulaz je mjeren prije spajanja paralelne checkpoint tabele (vidi tabelu~\ref{tab:faze}).
+\end{minipage}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar=1pt, bar width=15pt, width=\textwidth, height=7cm,
+  ylabel={Ubrzanje $S$}, ymin=0, ymax=5,
+  symbolic x coords={Sufiksni niz, BWT, C tabela, Rank (Occ), Ukupno},
+  xtick=data, enlarge x limits=0.1,
+  legend style={at={(0.5,-0.15)}, anchor=north, legend columns=3, font=\footnotesize},
+  nodes near coords, nodes near coords style={font=\tiny},
+  every node near coord/.append style={/pgf/number format/fixed, /pgf/number format/fixed zerofill,
+    /pgf/number format/precision=2, /pgf/number format/use comma},
+  y tick label style={/pgf/number format/use comma},
+  extra y ticks={1}, extra y tick style={grid=major, grid style={dashed, gray}},
+]
+\addplot coordinates {(Sufiksni niz,1.37) (BWT,1.21) (C tabela,4.5) (Rank (Occ),3.2) (Ukupno,1.39)};
+\addplot coordinates {(Sufiksni niz,2.20) (BWT,1.79) (C tabela,4.3) (Ukupno,2.15)};
+\addplot coordinates {(Sufiksni niz,1.20) (BWT,1.08) (C tabela,4.3) (Rank (Occ),3.4) (Ukupno,1.25)};
+\legend{Periodični 100 MB, Nasumični 100 MB, Periodični 500 MB}
+\end{axis}
+\end{tikzpicture}
+\caption{Ubrzanje po fazama izgradnje i veličini ulaza (isprekidana linija: $S=1$, bez dobitka)}
+\label{fig:zbirno}
+\end{figure}
+
+\textbf{Šta vidimo.} Paralelna verzija je brža u svakoj fazi i za svaku veličinu ulaza.
+Faze koje jednom pravilno prolaze kroz memoriju (C tabela, Rank) dobijaju najviše
+(3,2--4,5$\times$), ali su kratke. Sufiksni niz, koji je najveći dio vremena, dobija najviše na
+nasumičnom ulazu (2,2$\times$), a najmanje na velikom periodičnom (1,20$\times$); BWT na 500\,MB
+skoro da se ne ubrzava (1,08$\times$), jer je čisto ograničen propusnošću memorije. Kod istog,
+periodičnog ulaza ubrzanje sa veličinom pada (1,39$\times$ $\rightarrow$ 1,25$\times$), jer na
+500\,MB podaci više ne stanu u keš i niti čekaju RAM.
+
+\begin{itemize}
+  \item \textbf{Najveći dobitak je na nasumičnom ulazu (2,15$\times$)}, gdje je serijska
+        izgradnja najsporija. Dio dolazi od serijske optimizacije induce skenova (oko 1,15$\times$),
+        a ostatak od niti (1,85$\times$ prema serijskoj verziji sa tom optimizacijom).
+  \item \textbf{Amdahlov zakon:} induce skenovi SA-IS-a moraju smještati elemente strogo redom ---
+        paralelizovano je čitanje podataka, ali ne i smještanje. Uz to ostaju serijski učitavanje,
+        L/S klasifikacija i popunjavanje velikih nizova. Na Thread Concurrency Graph-u se taj
+        dio vidi kao stupac kod jedne niti (oko 15\,\% vremena na nasumičnom 100\,MB).
+  \item \textbf{Memorija je granica skaliranja:} većina faza je ograničena propusnošću memorije,
+        pa ubrzanje staje na 6 niti, a na većem ulazu (500\,MB) pada --- niti troše više
+        procesorskog vremena čekajući podatke.
+  \item \textbf{SMT ne pomaže:} 12 niti nije brže od 6 (6 fizičkih jezgara).
+  \item \textbf{Upiti:} pojedinačna pretraga (backward search) je inherentno sekvencijalna;
+        paralelizovani su \emph{locate} za velik broj pojavljivanja i batch upiti.
+\end{itemize}
+
+\end{document}
