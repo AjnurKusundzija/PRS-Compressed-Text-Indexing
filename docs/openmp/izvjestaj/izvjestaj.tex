@@ -9,7 +9,9 @@
 \usepackage{lmodern}
 \usepackage[croatian]{babel}
 \usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{amsmath}
 \usepackage{graphicx}
+\usepackage{array}
 \usepackage{booktabs}
 \usepackage{multirow}
 \usepackage{float}
@@ -37,6 +39,7 @@
 \fancyhead[R]{\nouppercase{\leftmark}}
 \fancyfoot[C]{\thepage}
 \renewcommand{\sectionmark}[1]{\markboth{\thesection\quad #1}{}}
+\setlength{\headheight}{14pt}
 
 % Jedan snimak ekrana preko cijele sirine teksta.
 \newcommand{\snimak}[3]{%
@@ -67,7 +70,7 @@
   \vspace{0.6cm}
   \rule{\textwidth}{0.4pt}\par
   \vspace{1.2cm}
-  {\large Izvještaj o paralelizaciji i mjerenju performansi\par}
+  {\large Izvještaj o paralelizaciji, mjerenju performansi\\ i granicama dalje optimizacije\par}
   \vspace{1.5cm}
   \begin{flushleft}
     \textbf{Autori:}\\
@@ -94,7 +97,9 @@
 Cilj ove faze je bio paralelizovati optimizovanu serijsku implementaciju FM-indeksa
 pomoću OpenMP-a (dijeljena memorija, jedan računar), tako da rezultat ostane identičan
 serijskom za svaki broj niti: sufiksni niz, BWT, C tabela, checkpoint tabela, broj i
-pozicije pojavljivanja.
+pozicije pojavljivanja. Drugi cilj je bio pokazati, na osnovu mjerenja, dokle se paralelizacija
+na ovom hardveru isplati i zašto dalji rad ne bi donio značajan dobitak
+(poglavlje~\ref{sec:granice}).
 
 Radilo se iterativno, komponentu po komponentu: izmjeriti, pronaći usko grlo,
 paralelizovati, provjeriti ispravnost testovima za 1, 2, 4, 6 i 12 niti, ponovo izmjeriti.
@@ -104,21 +109,30 @@ Serijska verzija (\texttt{release} build, bez OpenMP-a) je referenca za sva ubrz
 \section{Okruženje i način mjerenja}
 
 \begin{itemize}
-  \item \textbf{Računar:} AMD Ryzen 5 5625U (Zen 3, 6 jezgara / 12 niti), 15,3\,GB RAM,
-        Windows 11; laptop na punjaču, ostale aplikacije zatvorene.
+  \item \textbf{Računar:} AMD Ryzen 5 5625U (Zen 3, 6 jezgara / 12 niti, L3 keš 16\,MB),
+        15,3\,GB RAM, Windows 11; laptop na punjaču, ostale aplikacije zatvorene.
   \item \textbf{Prevodilac:} GCC 16.2.0 (MSYS2 UCRT64), \texttt{-O3}, OpenMP (\texttt{libgomp}).
   \item \textbf{Vrijeme:} \texttt{fm\_index\_cli --timing} mjeri svaku fazu izgradnje
         (wall-clock); broj niti se zadaje varijablom \texttt{OMP\_NUM\_THREADS}. Za svaki broj
         niti je uzet medijan od 3 (nasumični ulaz) ili 5 (periodični) pokretanja, nakon jednog
-        zagrijavanja.
+        zagrijavanja. \emph{Ukupno izgradnja} je zbir faza od sufiksnog niza do checkpoint
+        tabele; učitavanje fajla je prikazano posebno i nije uključeno u taj zbir.
   \item \textbf{Profiler:} AMD uProf 6.0, analiza \emph{Hotspots} (uzorkovanje svake
         milisekunde, sa call stackom), na \texttt{profile} / \texttt{omp-profile} buildovima.
-        Windows radi iznad Hyper-V-a, pa hardverski brojači (keš, CPI) nisu dostupni ---
-        za razliku od prošle faze, nema \emph{Microarchitecture} analize.
+        Windows radi iznad Hyper-V-a, pa hardverski brojači (keš, CPI) nisu dostupni i
+        \emph{Microarchitecture} analiza na ovom računaru nije moguća.
   \item \textbf{Ulazi:} \emph{periodični} DNA tekst (jedan red od 24 znaka ponovljen) od
         100\,MB i 500\,MB, i \emph{nasumični} DNA tekst (A, C, G, T uniformno) od 100\,MB.
         Periodični tekst je najlakši slučaj za izgradnju (pravilni pristupi memoriji), nasumični
         najteži (skoro svaki pristup promaši keš); stvarni tekstovi su između.
+  \item \textbf{Dodatna provjera na drugom računaru:} ono što na Ryzenu nismo izmjerili
+        (AVX2 i \texttt{-march=native}, 8--16 niti, softverski prefetch) izmjereno je na
+        laptopu sa Intel Core i5-1240P (4 P-jezgra sa SMT i 8 E-jezgara, ukupno 16 niti),
+        15,7\,GB RAM, Windows 11, GCC 13.2.0 (Strawberry, MinGW-w64), na punjaču, na istim
+        ulazima od 100\,MB i istom skriptom (medijan od 3 odnosno 5 pokretanja nakon
+        zagrijavanja, različite varijante naizmjenično). Ti rezultati su u
+        poglavlju~\ref{sec:granice} uvijek označeni kao Intel i ne miješaju se sa Ryzen
+        rezultatima.
 \end{itemize}
 
 \textbf{Profiler i vrijeme.} Snimanje call stackova svake milisekunde usporava program za
@@ -184,6 +198,13 @@ nasumičnim, periodičnim i graničnim ulazima.
 % ---------------------------------------------------------------- 4
 \section{Rezultati mjerenja vremena}
 
+U ovom poglavlju koristimo dvije serijske reference, i važno ih je ne miješati. Tabela
+\ref{tab:faze} poredi paralelnu verziju sa serijskom verzijom \emph{prije} ove faze, pa
+pokazuje ukupan napredak, uključujući i serijsku optimizaciju induce skenova. Tabela
+\ref{tab:niti} poredi je sa serijskom verzijom koja tu optimizaciju već sadrži, pa pokazuje
+samo dobitak od niti. Zato je ubrzanje na nasumičnom ulazu u prvoj tabeli $2{,}15\times$, a u
+drugoj $1{,}85\times$.
+
 \subsection{Prije i poslije, po fazama}
 
 Tabela~\ref{tab:faze} poredi serijsku verziju prije paralelizacije sa paralelnom verzijom
@@ -200,7 +221,8 @@ sa 6 niti, za oba ulaza od 100\,MB.
 \cmidrule(lr){2-4}\cmidrule(lr){5-7}
 \textbf{Faza} & Prije [s] & Poslije [s] & Ubrzanje & Prije [s] & Poslije [s] & Ubrzanje \\
 \midrule
-Učitavanje   & 0,106 & 0,110 & --- & 0,104 & 0,106 & --- \\
+Učitavanje$^{b}$ & 0,106 & 0,110 & --- & 0,104 & 0,106 & --- \\
+\midrule
 Sufiksni niz & 2,547 & 1,862 & 1,37 & 13,663 & 6,205 & \textbf{2,20} \\
 BWT          & 0,172 & 0,142 & 1,21 & 0,782 & 0,438 & 1,79 \\
 C tabela     & 0,027 & 0,006 & 4,5 & 0,030 & 0,007 & 4,3 \\
@@ -214,7 +236,8 @@ Rank (Occ)   & 0,155 & 0,049 & 3,2 & 0,157 & 0,158$^{a}$ & --- \\
 \vspace{0.2cm}
 \begin{minipage}{0.92\textwidth}\footnotesize
 $^{a}$ Nasumični ulaz je mjeren prije spajanja paralelne checkpoint tabele; ukupno vrijeme je
-zato konzervativno (oko 0,1\,s više nego sa svim komponentama).
+zato konzervativno (oko 0,1\,s više nego sa svim komponentama).\\
+$^{b}$ Učitavanje nije dio zbira \emph{Ukupno izgradnja}.
 \end{minipage}
 \end{table}
 
@@ -308,7 +331,8 @@ troškove organizacije). Najbolje je \textbf{6 niti} (1,85$\times$ nasumični, 1
 periodični). Sa 12 niti nema dobitka, a na periodičnom ulazu je čak sporije: procesor ima 6
 fizičkih jezgara, pa sa 12 niti po dvije niti dijele jednu jezgru (SMT), a nit koja smješta
 elemente --- sekvencijalni dio --- dobija manje procesora. Efikasnost je niska, jer dio programa
-i dalje radi samo jedna nit (Amdahlov zakon, poglavlje~\ref{sec:zakljucak}).
+i dalje radi samo jedna nit, a niti dijele istu memoriju; koliko tačno, kvantifikujemo
+u odjeljku~\ref{sec:amdahl}.
 
 % ---------------------------------------------------------------- 5
 \section{Profil: nasumični ulaz, 100\,MB}
@@ -337,7 +361,8 @@ Najskuplje funkcije su sada paralelne verzije (sufiks \texttt{.\_omp\_fn}):
 podnizova (3,64\,s), induce u rekurziji (2,81\,s), BWT (2,80\,s) i izdvajanje LMS (2,54\,s).
 CPU\_TIME je \textbf{zbir svih niti}: ukupno je poraslo sa 12,0\,s na 24,7\,s, a trajanje je
 skoro prepolovljeno --- posao je raspoređen na 6 jezgara, ali je svaka nit sporija nego kad radi
-sama, jer sve dijele istu memoriju.
+sama, jer sve dijele istu memoriju. Po nitima je CPU vrijeme 5,62\,/\,4,13\,/\,4,13\,/\,3,90\,/\,3,77\,/\,3,16\,s:
+najviše ima nit koja stvara taskove i smješta elemente, a ostale su ujednačene.
 
 % ---------------------------------------------------------------- 6
 \section{Profil: periodični ulaz, 100\,MB}
@@ -387,6 +412,7 @@ OpenMP, 12 & 0,612 & 11,977 & 0,891 & 0,035 & 0,219 & 13,119 & 1,13 \\
 
 \vspace{0.2cm}
 \begin{minipage}{0.92\textwidth}\footnotesize
+\emph{Ukupno} ne uključuje učitavanje.\\
 $^{b}$ Ponovljeno mjerenje (medijan od 3, poseban dan). U prvoj seriji red sa 6 niti je dao
 medijan 15,08\,s, ali je bio poremećen: tri pojedinačna pokretanja odmah poslije dala su
 13,02\,/\,12,38\,/\,12,42\,s, a swap i pad takta su provjereno isključeni. Rasipanje na 500\,MB
@@ -426,8 +452,8 @@ više nego što računar ima (15,3\,GB), pa bi mjerenje išlo uz swap i bilo nev
 Paralelizacija ne mijenja potrošnju memorije.
 
 % ---------------------------------------------------------------- 8
-\section{Zbirni pregled i zaključak}
-\label{sec:zakljucak}
+\section{Zbirni pregled}
+\label{sec:zbirno}
 
 Tabela~\ref{tab:zbirno} i slika~\ref{fig:zbirno} objedinjuju sva mjerenja bez profilera:
 vrijeme svake faze izgradnje serijski i paralelno, za svaki ulaz.
@@ -448,6 +474,7 @@ vrijeme svake faze izgradnje serijski i paralelno, za svaki ulaz.
 \textbf{Faza} & Ser. [s] & Par. [s] & $S$ & Ser. [s] & Par. [s] & $S$ & Ser. [s] & Par. [s] & $S$ \\
 \midrule
 Učitavanje   & 0,106 & 0,110 & ---  & 0,104  & 0,106 & ---  & 0,592  & 0,589  & --- \\
+\midrule
 Sufiksni niz & 2,547 & 1,862 & 1,37 & 13,663 & 6,205 & \textbf{2,20} & 13,045 & 10,906 & 1,20 \\
 BWT          & 0,172 & 0,142 & 1,21 & 0,782  & 0,438 & 1,79 & 0,867  & 0,803  & 1,08 \\
 C tabela     & 0,027 & 0,006 & 4,5  & 0,030  & 0,007 & 4,3  & 0,143  & 0,033  & 4,3 \\
@@ -461,7 +488,7 @@ Rank (Occ)   & 0,155 & 0,049 & 3,2  & 0,157  & ---$^{a}$ & --- & 0,794 & 0,232 &
 \vspace{0.2cm}
 \begin{minipage}{0.95\textwidth}\footnotesize
 $S$ = serijsko vrijeme / paralelno vrijeme. Serijski za 100\,MB je verzija prije OpenMP faze,
-a za 500\,MB trenutna serijska verzija (\texttt{release}).\\
+a za 500\,MB trenutna serijska verzija (\texttt{release}). \emph{Ukupno} ne uključuje učitavanje.\\
 $^{a}$ Nasumični ulaz je mjeren prije spajanja paralelne checkpoint tabele (vidi tabelu~\ref{tab:faze}).
 \end{minipage}
 \end{table}
@@ -499,20 +526,494 @@ skoro da se ne ubrzava (1,08$\times$), jer je čisto ograničen propusnošću me
 periodičnog ulaza ubrzanje sa veličinom pada (1,39$\times$ $\rightarrow$ 1,25$\times$), jer na
 500\,MB podaci više ne stanu u keš i niti čekaju RAM.
 
-\begin{itemize}
-  \item \textbf{Najveći dobitak je na nasumičnom ulazu (2,15$\times$)}, gdje je serijska
-        izgradnja najsporija. Dio dolazi od serijske optimizacije induce skenova (oko 1,15$\times$),
-        a ostatak od niti (1,85$\times$ prema serijskoj verziji sa tom optimizacijom).
-  \item \textbf{Amdahlov zakon:} induce skenovi SA-IS-a moraju smještati elemente strogo redom ---
-        paralelizovano je čitanje podataka, ali ne i smještanje. Uz to ostaju serijski učitavanje,
-        L/S klasifikacija i popunjavanje velikih nizova. Na Thread Concurrency Graph-u se taj
-        dio vidi kao stupac kod jedne niti (oko 15\,\% vremena na nasumičnom 100\,MB).
-  \item \textbf{Memorija je granica skaliranja:} većina faza je ograničena propusnošću memorije,
-        pa ubrzanje staje na 6 niti, a na većem ulazu (500\,MB) pada --- niti troše više
-        procesorskog vremena čekajući podatke.
-  \item \textbf{SMT ne pomaže:} 12 niti nije brže od 6 (6 fizičkih jezgara).
-  \item \textbf{Upiti:} pojedinačna pretraga (backward search) je inherentno sekvencijalna;
-        paralelizovani su \emph{locate} za velik broj pojavljivanja i batch upiti.
-\end{itemize}
+Najveći dobitak je na nasumičnom ulazu, gdje je serijska izgradnja i najsporija: ukupno
+$2{,}15\times$, od čega oko $1{,}15\times$ dolazi od serijske optimizacije induce skenova, a
+ostatak od niti ($1{,}85\times$ prema serijskoj verziji koja tu optimizaciju već ima).
+Upiti su posebna priča: pojedinačna pretraga (backward search) je inherentno sekvencijalna,
+jer svaki korak zavisi od intervala iz prethodnog, pa su paralelizovani \emph{locate} za velik
+broj pojavljivanja i batch upiti. Ostaje pitanje koje je, po našem mišljenju, najvažnije za
+ocjenu ovog rada: da li je ovo granica ili bi se uz još truda dobilo bitno više. Na njega
+odgovaramo u sljedećem poglavlju.
+
+% ================================================================ 9
+\section{Granice dalje optimizacije}
+\label{sec:granice}
+
+U prethodnim poglavljima smo pokazali koliko je paralelna verzija brža. U ovom poglavlju
+želimo odgovoriti na drugo pitanje: da li bi se uz još rada mogla dobiti bitno bolja verzija.
+Naš odgovor je da ne bi, i u nastavku ga obrazlažemo redom, od teorijske granice koju
+postavlja Amdahlov zakon, preko paralelizma na nivou instrukcija i vektorizacije, do
+višenitnosti, većih ulaza i rada na više procesa ili računara. Za svaku tvrdnju navodimo
+mjerenje na koje se oslanja; tamo gdje nešto nismo mogli izmjeriti, to izričito kažemo.
+
+% ---------------------------------------------------------------- 9.1
+\subsection{Amdahlov zakon i Karp--Flatt metrika}
+\label{sec:amdahl}
+
+Ako je $s$ udio vremena serijskog programa koji se ne može paralelizovati, a ostatak
+$1-s$ se savršeno raspodijeli na $p$ jezgara, Amdahlov zakon daje najveće moguće ubrzanje
+\begin{equation}
+  S(p) = \frac{1}{s + \dfrac{1-s}{p}}, \qquad \lim_{p\to\infty} S(p) = \frac{1}{s}.
+  \label{eq:amdahl}
+\end{equation}
+Zakon kaže nešto što se lako zaboravi: koliko god jezgara dodali, vrijeme ne može pasti
+ispod vremena serijskog dijela. Ako je samo desetina programa serijska, ni hiljadu jezgara
+ne daje više od desetostrukog ubrzanja. Zato nas ne zanima samo koliko je neki dio programa
+brži, nego i koliki je njegov udio u ukupnom vremenu.
+
+Primijenimo ga najprije na faze izgradnje. U serijskoj verziji sufiksni niz zauzima
+93,4\,\% vremena izgradnje na nasumičnom ulazu od 100\,MB (13,663 od 14,633\,s) i 87,8\,\%
+na periodičnom (2,547 od 2,900\,s), a isto toliko i na periodičnom ulazu od 500\,MB
+(13,045 od 14,839\,s). Kada bismo BWT, C tabelu i checkpoint tabelu ubrzali beskonačno, a
+sufiksni niz ostavili serijskim, ukupna izgradnja bi bila najviše $1/0{,}934 \approx 1{,}07$
+puta brža na nasumičnom i $1/0{,}878 \approx 1{,}14$ puta na periodičnom ulazu. Sve što se
+može dobiti, dakle, mora doći iz SA-IS-a, i upravo zato smo najviše rada uložili u njega.
+
+Unutar SA-IS-a postoji dio koji je serijski po samoj prirodi algoritma. Induce skenovi
+upisuju sufikse u bucket strogo redom skena, jer element pročitan na mjestu $i$ može biti
+upisan svega nekoliko koraka ranije u istom skenu, a redoslijed upisa u bucket određuje
+rezultat. Mi smo paralelizovali skupi dio, nasumično čitanje teksta, ali smještanje radi
+jedna nit. Uz to su serijski ostali učitavanje fajla, L/S klasifikacija, popunjavanje velikih
+nizova i mali nivoi rekurzije. Na Thread Concurrency Graph-u (slika~\ref{fig:r-p-sum})
+taj dio se vidi kao oko 1,2\,s od 8,0\,s u kojima radi samo jedna nit, što je približno
+15\,\% vremena. Da je to jedini gubitak, formula~\eqref{eq:amdahl} bi za šest jezgara dala
+$1/(0{,}15 + 0{,}85/6) \approx 3{,}4\times$, a izmjerili smo $1{,}85\times$. Razlika između
+ta dva broja je ključna za ostatak poglavlja, i da bismo je izmjerili koristimo Karp--Flatt
+metriku.
+
+Karp--Flatt metrika obrće Amdahlov zakon: iz izmjerenog ubrzanja $S(p)$ računa
+\emph{eksperimentalno određen} serijski udio
+\begin{equation}
+  e = \frac{\dfrac{1}{S(p)} - \dfrac{1}{p}}{1 - \dfrac{1}{p}}.
+  \label{eq:karpflatt}
+\end{equation}
+Za razliku od udjela pročitanog sa grafa, $e$ obuhvata sve što sprečava linearno ubrzanje:
+pravi serijski kod, ali i čekanje na memoriju, sinhronizaciju i neravnomjernu raspodjelu
+posla. Iz njega se dobija i teorijski maksimum ubrzanja $1/e$, tj.\ ubrzanje koje bismo
+imali sa beskonačno mnogo jezgara kad bi $e$ ostao isti. Tabela~\ref{tab:karpflatt}
+prikazuje vrijednosti izračunate iz mjerenja u tabelama~\ref{tab:niti} i~\ref{tab:500}.
+
+\begin{table}[H]
+\centering
+\caption{Karp--Flatt serijski udio $e$ i teorijski maksimum ubrzanja $1/e$}
+\label{tab:karpflatt}
+\small
+\begin{tabular}{lrrrrrrrrr}
+\toprule
+& \multicolumn{3}{c}{\textbf{Nasumični 100\,MB}} & \multicolumn{3}{c}{\textbf{Periodični 100\,MB}}
+& \multicolumn{3}{c}{\textbf{Periodični 500\,MB}} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}
+$p$ & $S(p)$ & $e$ & $1/e$ & $S(p)$ & $e$ & $1/e$ & $S(p)$ & $e$ & $1/e$ \\
+\midrule
+2  & 1,12 & 0,79 & 1,27 & 1,14 & 0,75 & 1,33 & 1,22 & 0,64 & 1,56 \\
+4  & 1,70 & 0,45 & 2,21 & 1,30 & 0,69 & 1,44 & 1,23 & 0,75 & 1,33 \\
+6  & \textbf{1,85} & \textbf{0,45} & \textbf{2,23} & \textbf{1,36} & \textbf{0,68} & \textbf{1,47}
+   & \textbf{1,25} & \textbf{0,76} & \textbf{1,31} \\
+12 & 1,84 & 0,50 & 1,99 & 1,20 & 0,82 & 1,22 & 1,13 & 0,87 & 1,14 \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.2cm}
+\begin{minipage}{0.92\textwidth}\footnotesize
+$S(p)$ je ubrzanje ukupne izgradnje prema serijskoj \texttt{release} verziji (sa serijskom
+optimizacijom induce skenova); $e$ po formuli~\eqref{eq:karpflatt}.
+\end{minipage}
+\end{table}
+
+Na nasumičnom ulazu je $e \approx 0{,}45$, pa je teorijski maksimum oko $2{,}2\times$, a
+postignuto je $1{,}85\times$, odnosno 83\,\% onoga što bi dalo beskonačno mnogo jezgara.
+Na periodičnom ulazu od 100\,MB je postignuto $1{,}36$ od mogućih $1{,}47\times$ (93\,\%), a
+na 500\,MB $1{,}25$ od $1{,}31\times$ (95\,\%). Drugim riječima, preostali prostor za
+dobitak od dodatnih niti je između 5 i 17\,\% vremena, i to uz pretpostavku da bi dodatne
+niti radile jednako dobro kao postojeće.
+
+Ta pretpostavka, međutim, ne važi, a to se vidi iz ponašanja samog $e$. Kad bi preostali
+gubitak bio samo serijski kod, $e$ bi bio isti za svaki $p$. Kod nas $e$ od 4 do 6 niti
+ostaje skoro isti, a sa 12 niti raste na svim ulazima (0,45 $\rightarrow$ 0,50,
+0,68 $\rightarrow$ 0,82, 0,76 $\rightarrow$ 0,87). Rast $e$ sa brojem niti je u literaturi
+znak da gubitak dolazi od troška paralelnog izvršavanja, a ne od serijskog koda. Kod nas je
+taj trošak konkurencija za memoriju, što ćemo izmjeriti u odjeljku~\ref{sec:niti}. Upravo zato
+je $e \approx 0{,}45$ tri puta veći od udjela od 15\,\% koji pokazuje graf istovremenosti:
+dvije trećine „serijskog udjela“ nije kod koji izvršava jedna nit, nego vrijeme u
+kojem šest niti čeka isti memorijski sistem.
+
+% ---------------------------------------------------------------- 9.2
+\subsection{Paralelizam na nivou instrukcija}
+\label{sec:ilp}
+
+Druga razina na kojoj se program može ubrzati je jedna jezgra: koliko instrukcija procesor
+uspije završiti u jednom taktu. Mjera za to je CPI (\emph{cycles per instruction}). Savremena
+jezgra može završiti oko četiri instrukcije po taktu, pa je idealan CPI oko 0,25, a sve
+iznad toga je vrijeme u kojem jezgra čeka. CPI smo izmjerili u Intel VTune-u na serijskoj
+verziji, na ulazima od 1 do 4\,MiB, i ti brojevi su dovoljni za zaključak.
+
+Stara funkcija \texttt{rank} je imala CPI 0,240 i Retiring 84,7\,\%, dakle radila je praktično
+na granici procesora i bila je ograničena brojem instrukcija, a ne memorijom. Takvu petlju
+nije moguće ubrzati boljim rasporedom instrukcija, nego samo time da instrukcija bude manje.
+To smo i uradili: brojanje u bloku radi SSE2, metoda \texttt{rank\_pair} računa oba kraja
+intervala u jednom prolazu, a C tabela i checkpoint tabela broje u četiri nezavisna
+histograma, da uzastopna ista slova ne prave lanac zavisnosti upis--čitanje na istom
+brojaču. Rank putanja je time pala sa 92,5 na 54,6 milijardi instrukcija i sa 5,34\,s na
+2,63\,s CPU vremena. Ta faza danas iznosi oko 5\,\% izgradnje, pa i kad bi bila beskonačno
+brza, izgradnja bi dobila najviše oko 5\,\%.
+
+SA-IS je sasvim drugačiji slučaj. \texttt{sa\_is} ima CPI 0,693, Retiring 24,4\,\% i Back-End
+Bound 42,2\,\%: oko tri četvrtine mogućnosti jezgre ostaje neiskorišteno, najviše zato što čeka podatke.
+To je izmjereno na ulazima od nekoliko megabajta, koji još djelimično stanu u L3 keš
+(16\,MB na Ryzenu); na 100\,MB, gdje je sufiksni niz 400\,MB, slika može biti samo gora.
+uProf na AMD-u to potvrđuje sa druge strane: najskuplje instrukcije u SA-IS-u su čitanja
+\texttt{s[v-1]}, \texttt{buf[...]} i \texttt{lms\_map[r]} na nasumičnim adresama. Ključno je
+da je adresa sljedećeg pristupa \emph{rezultat} prethodnog: u induce skenu se prvo pročita
+\texttt{v = sa[i]}, pa tek onda \texttt{s[v-1]}, a \texttt{sa[i]} je možda upisan svega
+nekoliko koraka ranije u istom skenu. Procesor van redoslijeda ne može unaprijed izvršiti
+ono čija adresa još nije poznata, pa nema nezavisnih instrukcija kojima bi popunio čekanje.
+Jedina tehnika koja tu pomaže je smanjenje broja nasumičnih pristupa, i nju smo primijenili:
+tip sufiksa se računa iz dva susjedna slova umjesto posebnog čitanja niza tipova, što je
+serijski sufiksni niz na nasumičnom ulazu ubrzalo sa 13,36\,s na 11,50\,s ($1{,}16\times$).
+Drugo nasumično čitanje po elementu ne postoji, pa nema ni šta dalje uklanjati.
+
+Ostaje softverski prefetch, tj.\ da se adresa \texttt{s[sa[i+d]-1]} zatraži $d$ koraka
+unaprijed. To je jedini kandidat koji smo prepoznali, a očekivali smo da ima smisla samo u
+serijskom dijelu. U paralelnoj verziji sa četiri i više niti tu ulogu već obavljaju pomoćne
+niti: one za sljedeće blokove unaprijed čitaju upravo \texttt{s[v-1]} i \texttt{s[v]}, pa je
+paralelna priprema bloka zapravo prefetch koji radi pet jezgara. Ovo smo provjerili na Intel
+laptopu: u serijski induce sken smo privremeno dodali \texttt{\_\_builtin\_prefetch} za
+element $d = 16$ odnosno $d = 64$ mjesta unaprijed i mjerili naizmjenično sa originalom
+(tabela~\ref{tab:prefetch}).
+
+\begin{table}[H]
+\centering
+\caption{Softverski prefetch u serijskom induce skenu (Intel i5-1240P, ukupno izgradnja [s])}
+\label{tab:prefetch}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Ulaz / izvršavanje} & Bez prefetcha & $d = 16$ & $d = 64$ & Promjena ($d=64$) \\
+\midrule
+Nasumični, serijski     & 12,749 & 11,266 & 11,023 & $1{,}16\times$ brže \\
+Nasumični, OpenMP 2 niti & 10,688 & 9,152 & 8,919 & $1{,}20\times$ brže \\
+Nasumični, OpenMP 6 niti & 6,682 & 6,755 & 6,679 & bez promjene \\
+\midrule
+Periodični, serijski     & 3,250 & 3,234 & 3,131 & $-3{,}7$\,\% \\
+Periodični, OpenMP 2 niti & 2,956 & 2,930 & 2,791 & $-5{,}6$\,\% \\
+Periodični, OpenMP 6 niti & 2,156 & 2,124 & 2,150 & bez promjene \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.2cm}
+\begin{minipage}{0.92\textwidth}\footnotesize
+Sa 1 i 2 niti program koristi serijski induce sken (paralelni se uključuje od 4 niti), pa
+prefetch djeluje samo tu. Medijan od 3 (nasumični) odnosno 5 (periodični) naizmjeničnih
+krugova.
+\end{minipage}
+\end{table}
+
+Rezultat je upravo onaj koji smo očekivali. Tamo gdje induce sken radi jedna nit, prefetch
+donosi stvaran dobitak na nasumičnom ulazu ($1{,}16$ do $1{,}20\times$) i mali na periodičnom
+(4 do 6\,\%), jer procesor dobija adresu ranije nego što bi je sam izračunao. Sa šest niti,
+što je konfiguracija za koju dajemo konačne rezultate, efekta nema ni na jednom ulazu, jer
+je isto čekanje već sakriveno pomoćnim nitima. Prefetch je, dakle, jedini preostali dobitak
+na ovom nivou, i to samo u serijskom dijelu: poboljšao bi verziju sa jednom ili dvije niti,
+ali ne i najbolju paralelnu verziju.
+
+% ---------------------------------------------------------------- 9.3
+\subsection{Vektorizacija}
+\label{sec:simd}
+
+Vektorizacija (SIMD) obrađuje više podataka jednom instrukcijom. Program se prevodi sa
+\texttt{-O3} za x86-64, gdje je SSE2 uvijek dostupan, pa ga GCC već koristi za
+automatsku vektorizaciju jednostavnih petlji. Na mjestu gdje je vektorizacija stvarno
+donijela dobitak ugradili smo je i ručno: brojanje simbola u bloku checkpoint tabele čita
+16 bajtova jednom instrukcijom, i to je jedan od razloga zbog kojih je rank putanja upola
+jeftinija nego ranije.
+
+Šira vektorska proširenja, AVX2 (32 bajta) i \texttt{-march=native}, izmjerili smo na Intel
+laptopu, čiji procesor ima i AVX2 i FMA. Isti kod je preveden tri puta, bez dodatnih
+zastavica, sa \texttt{-mavx2 -mfma -mbmi2} i sa \texttt{-march=native}, a sve tri verzije
+su pokretane naizmjenično u tri kruga (tabela~\ref{tab:simd}). Testovi prolaze i u
+\texttt{-march=native} buildu (41 od 41).
+
+\begin{table}[H]
+\centering
+\caption{Uticaj AVX2 i \texttt{-march=native} na ukupnu izgradnju (Intel i5-1240P, [s])}
+\label{tab:simd}
+\small
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Ulaz / izvršavanje} & Osnovni (\texttt{-O3}) & AVX2 & \texttt{-march=native} \\
+\midrule
+Nasumični, serijski     & 13,910 & 13,957 & 13,887 \\
+Nasumični, OpenMP 6 niti & 7,421 & 7,335 & 7,601 \\
+Nasumični, OpenMP 8 niti & 7,525 & 7,372 & 7,403 \\
+\midrule
+Periodični, serijski     & 3,332 & 3,286 & 3,213 \\
+Periodični, OpenMP 6 niti & 2,238 & 2,126 & 2,181 \\
+Periodični, OpenMP 12 niti & 2,228 & 2,272 & 2,215 \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.2cm}
+\begin{minipage}{0.92\textwidth}\footnotesize
+Medijan od 3 naizmjenična kruga. Apsolutna vremena su oko 10\,\% veća nego u
+tabeli~\ref{tab:intel-niti} (zagrijavanje laptopa nakon dužeg opterećenja); porediti treba
+samo vrijednosti u istom redu.
+\end{minipage}
+\end{table}
+
+Razlike su najviše oko 5\,\% i nemaju smjer: u nekim redovima je brži AVX2, u nekim
+osnovni build, a \texttt{-march=native} je sa šest niti na nasumičnom ulazu čak najsporiji.
+To je šum mjerenja, a ne efekat. GCC-ov izvještaj o vektorizaciji (\texttt{-fopt-info-vec})
+pokazuje i zašto: nijedna vruća petlja nije vektorizovana ni sa \texttt{-march=native}.
+Za oba induce skena, pripremu i smještanje u paralelnom induce-u i glavnu BWT petlju razlog je
+„control flow in loop“, a za izdvajanje LMS pozicija uslovni upis u
+\texttt{sa[kept++]}. Kompajler, dakle, za te petlje ne generiše drugačiji kod bez obzira na to
+koliko su široki registri. To ima dva razloga. Prvi je priroda vrućih petlji. Najveći dio
+vremena je u induce skenovima, imenovanju LMS podnizova i BWT-u, a sve su to nasumični
+pristupi memoriji: \texttt{sa[buf[c]++] = v-1} je rasuti upis kod kojeg naredni element zavisi
+od prethodnog upisa u isti bucket, a \texttt{text[SA[i]-1]} i \texttt{lms\_map[v]} su
+čitanja sa adresa koje zavise od podataka. AVX2 za to ima instrukciju \emph{gather}, ali ona
+osam elemenata i dalje čita iz osam različitih linija keša, pa osam promašaja keša traje
+jednako dugo; širi registar ne skraćuje čekanje na memoriju, a upravo to čekanje je ono što
+smo izmjerili kao glavni trošak (CPI 0,693, Back-End Bound 42\,\%). Drugi razlog su faze koje
+se dobro vektorizuju: C tabela i checkpoint tabela čitaju memoriju sekvencijalno, ali C tabela
+sa šest niti već postiže oko 33\,GB/s, blizu najveće izmjerene propusnosti od oko 36,6\,GB/s.
+Kad je propusnost iscrpljena, širi vektori samo brže dođu do istog zida. Uz to te dvije faze
+zajedno čine oko 2\,\% vremena paralelne izgradnje (0,055 od 2,079\,s na periodičnom ulazu),
+pa po Amdahlovom zakonu ni njihovo potpuno nestajanje ne bi promijenilo ukupni rezultat
+više od toliko.
+
+% ---------------------------------------------------------------- 9.4
+\subsection{Višenitnost: propusnost memorije, SMT i sinhronizacija}
+\label{sec:niti}
+
+Treći nivo je broj niti, i tu je granicu najlakše izmjeriti direktno. Da bismo vidjeli koliko
+memorija može dati, izmjerili smo propusnost najjednostavnijeg mogućeg paralelnog posla:
+čitanja sufiksnog niza od 800\,MB u BWT petlji. Jedna nit postiže 22,2\,GB/s, dvije
+34,5\,GB/s, četiri 36,6\,GB/s, a šest i dvanaest niti manje, 32,7 i 25,3\,GB/s. Propusnost se,
+dakle, zasiti već na četiri niti, a jedna nit sama koristi oko 60\,\% maksimuma. To je
+objašnjenje za sve što smo vidjeli u tabelama: faza ograničena propusnošću može se ubrzati
+najviše onoliko koliko jednoj niti nedostaje do zasićenja, za BWT na periodičnom ulazu oko
+$1{,}6\times$, a izmjereno je $1{,}3\times$. C tabela, kod koje jedna nit koristi samo oko
+20\,\% propusnosti, ubrzava se $4{,}5\times$, i baš na šest niti dostiže oko 33\,GB/s, tj.\
+istu granicu. Na nasumičnom ulazu je situacija nešto povoljnija, jer su pristupi ograničeni
+kašnjenjem, a ne propusnošću, pa više niti istovremeno čeka više promašaja; i tamo se,
+međutim, BWT od četiri do šest niti pomjeri samo sa 0,457 na 0,440\,s.
+
+Iznad šest niti stvari postaju gore. Ryzen 5 5625U ima šest fizičkih jezgara i dvanaest
+logičkih niti (SMT), bez jezgara različitih vrsta. Sa dvanaest niti po dvije niti dijele
+izvršne jedinice i L1/L2 keš jedne jezgre, a memorija je već zasićena. Rezultat je da je
+izgradnja sa dvanaest niti sporija nego sa šest na svim ulazima: periodični 100\,MB
+2,079 $\rightarrow$ 2,360\,s, periodični 500\,MB 11,915 $\rightarrow$ 13,119\,s, a nasumični
+ostaje isti (6,811 $\rightarrow$ 6,858\,s). Kod induce skena postoji i dodatni razlog: nit koja
+smješta elemente je sekvencijalni dio, a sa SMT-om dijeli jezgru sa pomoćnom niti, pa svako
+njeno usporenje direktno produžava cijeli sken. Na Ryzenu nismo mjerili vrijednosti između šest i dvanaest niti, pa smo skaliranje do 16 niti
+izmjerili na Intel laptopu (tabela~\ref{tab:intel-niti}). Taj procesor je hibridan: ima četiri
+brza P-jezgra sa po dvije niti (SMT) i osam sporijih E-jezgara bez SMT-a, ukupno 16 niti.
+
+\begin{table}[H]
+\centering
+\caption{Ukupna izgradnja po broju niti na hibridnom procesoru (Intel i5-1240P, 100\,MB)}
+\label{tab:intel-niti}
+\small
+\begin{tabular}{lrrrrrr}
+\toprule
+& \multicolumn{3}{c}{\textbf{Nasumični 100\,MB}} & \multicolumn{3}{c}{\textbf{Periodični 100\,MB}} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+\textbf{Build / niti} & T [s] & $S(p)$ & $e$ & T [s] & $S(p)$ & $e$ \\
+\midrule
+serijski (\texttt{release}) & 13,172 & 1,00 & --- & 3,321 & 1,00 & --- \\
+OpenMP, 1  & 12,723 & 1,04 & --- & 3,419 & 0,97 & --- \\
+OpenMP, 2  & 10,633 & 1,24 & 0,61 & 3,119 & 1,06 & 0,88 \\
+OpenMP, 4  & 7,396  & 1,78 & 0,42 & 2,334 & 1,42 & 0,60 \\
+OpenMP, 6  & 6,728  & 1,96 & 0,41 & 2,167 & 1,53 & 0,58 \\
+OpenMP, 8  & \textbf{6,571} & \textbf{2,00} & 0,43 & 2,129 & 1,56 & 0,59 \\
+OpenMP, 10 & 6,600  & 2,00 & 0,45 & 2,107 & 1,58 & 0,59 \\
+OpenMP, 12 & 6,666  & 1,98 & 0,46 & \textbf{2,079} & \textbf{1,60} & 0,59 \\
+OpenMP, 14 & 6,658  & 1,98 & 0,48 & 2,181 & 1,52 & 0,62 \\
+OpenMP, 16 & 7,032  & 1,87 & 0,50 & 2,271 & 1,46 & 0,66 \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.2cm}
+\begin{minipage}{0.92\textwidth}\footnotesize
+$S(p)$ prema serijskoj verziji na istom računaru; $e$ je Karp--Flatt serijski udio. Broj niti
+je onaj koji je program sam ispisao. Medijan od 3 (nasumični) odnosno 5 (periodični) pokretanja.
+\end{minipage}
+\end{table}
+
+Slika je ista kao na Ryzenu, samo pomjerena za par niti. Od dvije do četiri niti dobitak je
+velik, od četiri do osam mali (nasumični 7,396 $\rightarrow$ 6,571\,s), a iznad osam niti, kad
+program počne koristiti E-jezgra i oba SMT para P-jezgara, ubrzanje više ne raste: na
+nasumičnom ulazu je najbolje osam niti ($2{,}00\times$), na periodičnom dvanaest
+($1{,}60\times$, samo 4\,\% bolje nego sa šest), a sa svih 16 niti je izgradnja na oba ulaza
+sporija nego sa osam. Karp--Flatt udio se i ovdje ponaša isto: od četiri niti je skoro
+konstantan (0,41--0,43 na nasumičnom ulazu), a iznad osam niti raste do 0,50, što je
+potpis troška paralelnog izvršavanja, a ne serijskog koda. Teorijski maksimum $1/e$ je oko
+$2{,}4\times$ na nasumičnom i oko $1{,}7\times$ na periodičnom ulazu, a postignuto je
+$2{,}00$ i $1{,}60\times$. Dakle i na procesoru sa dvostruko više niti zaključak ostaje isti:
+iznad broja niti koji zasiti memoriju dodatne niti, bilo SMT bilo E-jezgra, ne donose
+ništa, a sa svim nitima je sporije.
+
+Preostaje pitanje da li dio gubitka dolazi od loše napisanog paralelnog koda: od
+sinhronizacije, false sharinga ili neravnomjerne raspodjele posla. Sve tri stvari smo
+riješili. U vrućim petljama nema atomskih operacija ni zaključavanja; brojanja se rade u
+privatnim histogramima po niti, a zajednički histogram sa \texttt{atomic} smo namjerno
+odbacili, jer bi na DNA tekstu pet brojača u istoj liniji keša stalno putovalo između jezgara.
+Slotovi u koje niti upisuju svoje rezultate poravnati su na 64 bajta (\texttt{alignas(64)}),
+a histogrami promjenljive veličine u SA-IS-u razmaknuti su za 16 brojača, pa nijedna linija
+keša nema podatke dvije niti. Prolazi koji traže prefiksnu sumu rade u jednom paralelnom
+regionu sa dvije tačke sinhronizacije (\texttt{barrier} i \texttt{single}), umjesto da se tim
+niti pokreće više puta. Jedine atomske operacije su \texttt{atomic read/write} u
+paralelnom induce-u, koje se na x86 prevode u obične instrukcije čitanja i upisa. Raspodjela
+posla je ravnomjerna, što pokazuje CPU vrijeme po niti u profilu sa šest niti: 5,62\,/\,4,13\,/\,4,13\,/\,3,90\,/\,3,77\,/\,3,16\,s.
+Najviše ima nit koja smješta elemente i stvara taskove, a ostalih pet su između 3,16 i
+4,13\,s. Trošak samog OpenMP-a je također mali: sa jednom niti paralelna verzija je u granicama
+od $0{,}94$ do $1{,}05\times$ serijske. Jednu pouku smo pri tome naučili na vlastitoj greški:
+paralelno popunjavanje niza vrijednošću $-1$ bilo je sporije od serijskog \texttt{memset}-a,
+jer obični upisi prvo čitaju liniju iz memorije, pa smo ga vratili. Na ovom hardveru i
+optimizovana serijska bibliotečka funkcija je ozbiljan protivnik niti.
+
+% ---------------------------------------------------------------- 9.5
+\subsection{Gustafsonov zakon, više procesa i više računara}
+\label{sec:gustafson}
+
+Amdahlov zakon posmatra fiksan problem. Gustafson polazi od suprotne pretpostavke: sa više
+jezgara rješavamo veći problem, serijski dio ostaje približno istog trajanja, a paralelni
+raste sa ulazom. Tada je skalirano ubrzanje
+\begin{equation}
+  S_G(p) = s + p\,(1-s) = p - s\,(p-1),
+  \label{eq:gustafson}
+\end{equation}
+gdje je $s$ udio serijskog dijela u vremenu paralelnog izvršavanja. Ako je $s$ mali i ne
+raste sa ulazom, ubrzanje na većem ulazu bi trebalo rasti prema $p$. Za FM-indeks bi to
+značilo da bi na 500\,MB paralelna verzija morala biti relativno bolja nego na 100\,MB.
+
+Mjerenja pokazuju suprotno. Na istoj vrsti ulaza, periodičnom tekstu, ubrzanje sa šest
+niti pada sa $1{,}36\times$ na 100\,MB na $1{,}25\times$ na 500\,MB, a Karp--Flatt udio raste
+sa 0,68 na 0,76 (tabela~\ref{tab:karpflatt}). Graf istovremenosti pokazuje i zašto: na
+100\,MB jedna nit radi oko 0,5\,s od 3,8\,s (13\,\%), a na 500\,MB oko 3,9\,s od 14,1\,s
+(28\,\%). Serijski dio ne ostaje isti nego raste i brže od ulaza, jer u njega ulaze
+učitavanje, popunjavanje velikih nizova i prvi dodir oko 9\,GB memorije, a sve je to
+proporcionalno veličini. Uz to paralelni dio na većem ulazu radi lošije, jer nizovi više
+uopšte ne stanu u keš: izdvajanje LMS pozicija troši 1,77\,s CPU vremena serijski, a
+5,79\,s zbirno na šest niti, što znači da je oko $1{,}8\times$ brže umjesto $6\times$.
+Gustafsonova pretpostavka da paralelni dio raste, a serijski ne, za ovaj problem ne važi,
+pa veći ulaz ne spašava efikasnost. Najveći ulaz koji je smisleno mjeriti je ionako
+500\,MB: izgradnja troši oko 17 bajtova memorije po bajtu teksta, pa bi 1\,GB tražio oko
+17\,GB, više od 15,3\,GB koliko računar ima.
+
+Prirodno je pitati da li bi pomoglo pokrenuti više procesa umjesto niti, npr.\ preko MPI-ja
+na istom računaru. Ne bi, iz dva razloga. Prvo, procesi na jednom računaru dijele isti
+memorijski kontroler kao i niti: najveća izmjerena propusnost čitanja je oko 36,6\,GB/s i
+dostiže se već sa četiri niti (odjeljak~\ref{sec:niti}), pa procesi ne bi dobili nikakvu
+dodatnu propusnost, samo bi izgubili zajedničku memoriju. Drugo, SA-IS nije problem koji se
+raspada na nezavisne dijelove teksta: induced sorting koristi globalne bucket-e cijelog
+teksta, pa bi svaki proces morao imati pristup cijelom tekstu (500\,MB po procesu) i
+razmjenjivati dijelove sufiksnog niza sa ostalima, što niti rade besplatno kroz zajedničku
+memoriju.
+
+Kod više računara ta razmjena ide preko mreže, i tu je račun nepovoljan već na nivou
+količine podataka. Ovo nismo mjerili, nego računamo iz poznatih veličina, uz pretpostavku
+uobičajene mreže od 1\,Gbit/s (oko 125\,MB/s). Gotov sufiksni niz za ulaz od 500\,MB ima
+500 miliona elemenata po 8 bajtova, tj.\ oko 4\,GB; samo njegovo prikupljanje na jedan
+računar bi trajalo oko $4\,\mathrm{GB} / 0{,}125\,\mathrm{GB/s} \approx 32$\,s, a cijela
+serijska izgradnja na jednom računaru traje 14,8\,s, paralelna 11,9\,s. Čak i kad bi se
+sufiksni niz čuvao sa 32-bitnim indeksima (2\,GB), prenos bi trajao oko 16\,s, dakle
+koliko i cijela izgradnja, a raspodijeljeni algoritmi za sufiksni niz razmjenjuju podatke
+više puta u toku rada, ne jednom na kraju. Uz brzu mrežu od 10\,Gbit/s prenos bi pao na
+nekoliko sekundi, ali bi i tada samo komunikacija trajala koliko i paralelna izgradnja na
+jednom laptopu, prije nego što se uračuna ijedan korak samog algoritma. Za problem ove
+veličine, distribuirani rad bi bio sporiji od onoga što već imamo.
+
+% ================================================================ 10
+\section{Zaključak}
+\label{sec:zakljucak}
+
+Polazna tvrdnja ovog poglavlja bila je da paralelnu verziju nema smisla dalje optimizovati.
+Sada je možemo izvesti iz mjerenja, korak po korak.
+
+Izgradnja indeksa je skoro u cijelosti izgradnja sufiksnog niza (88 do 93\,\% vremena), pa
+sve ostale faze zajedno ne mogu donijeti više od 7 do 14\,\%, čak ni kad bi bile
+beskonačno brze. Unutar sufiksnog niza paralelizovali smo sve što je paralelizabilno,
+uključujući i skupi dio induce skenova; serijsko je ostalo samo smještanje
+elemenata, koje mora ići redom skena da bi rezultat bio tačan. Karp--Flatt
+metrika pokazuje da smo sa šest niti dobili 83\,\% (nasumični ulaz) do 95\,\% (periodični
+500\,MB) ubrzanja koje bi dalo beskonačno mnogo jezgara, a rast eksperimentalnog serijskog
+udjela sa brojem niti pokazuje da preostali gubitak nije kod koji bi se mogao prepisati,
+nego memorija koju sve niti dijele. Propusnost te memorije se zasiti već na četiri niti, a
+iznad šest fizičkih jezgara SMT program usporava; na hibridnom Intel procesoru najbolji
+rezultat daje osam niti, a sa svih 16 (SMT i E-jezgra) izgradnja je ponovo sporija.
+
+Ispod nivoa niti također nema rezerve. Profil pokazuje da SA-IS ne čeka na instrukcije nego
+na podatke, i to na adrese koje zavise od prethodno pročitanih podataka, pa ni bolji raspored
+instrukcija ni širi vektorski registri ne skraćuju to čekanje; AVX2 i \texttt{-march=native}
+su izmjereno u granicama šuma, jer GCC nijednu vruću petlju ne vektorizuje. Ono što se na tom nivou moglo
+uraditi je urađeno: SSE2 brojanje, \texttt{rank\_pair}, više nezavisnih histograma i
+uklanjanje jednog od dva nasumična čitanja u induce skenu. Jedini preostali kandidat,
+softverski prefetch, izmjereno pomaže samo serijskom induce skenu ($1{,}16\times$ serijski
+na nasumičnom ulazu), a sa šest niti nema efekta, jer isto čekanje već sakrivaju pomoćne niti. Iznad nivoa jednog računara stanje je još jasnije: veći ulaz smanjuje
+ubrzanje umjesto da ga povećava, više procesa dijeli isti memorijski kontroler, a prenos
+samog rezultata preko mreže trajao bi duže od cijele izgradnje.
+
+Svaki od mogućih sljedećih koraka zato ili napada dio programa koji je premali da bi se
+primijetio, ili resurs koji je već iscrpljen. Bitno brža izgradnja bi zahtijevala drugi
+algoritam ili drugi format indeksa (npr.\ 32-bitni sufiksni niz, koji bi upola smanjio
+količinu podataka), a to je promjena zadatka, ne optimizacija postojećeg rješenja.
+Tabela~\ref{tab:pitanja} sažima argument u obliku pitanja koja bi se mogla postaviti i
+odgovora koje daju naša mjerenja.
+
+\begin{table}[H]
+\centering
+\caption{Moguće pitanje i izmjereni odgovor}
+\label{tab:pitanja}
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}p{9.6cm}}
+\toprule
+\textbf{Moguće pitanje} & \textbf{Izmjereni odgovor} \\
+\midrule
+Zašto niste paralelizovali i ostale faze bolje? &
+  Sufiksni niz je 93,4\,\% (nasumični) odnosno 87,8\,\% (periodični) serijske izgradnje;
+  beskonačno brze ostale faze daju najviše $1{,}07$ odnosno $1{,}14\times$. \\
+\addlinespace
+Koliko je ubrzanje daleko od teorijskog maksimuma? &
+  Karp--Flatt $e = 0{,}45$ / $0{,}68$ / $0{,}76$; maksimum $1/e = 2{,}23$ / $1{,}47$ /
+  $1{,}31\times$; postignuto $1{,}85$ / $1{,}36$ / $1{,}25\times$ (83--95\,\%). \\
+\addlinespace
+Da li je preostali gubitak serijski kod koji se može prepisati? &
+  Ne: graf istovremenosti pokazuje oko 15\,\% vremena sa jednom niti, a $e$ je 0,45 i raste
+  sa brojem niti (0,45 $\rightarrow$ 0,50 sa 12 niti) --- gubitak je konkurencija za memoriju. \\
+\addlinespace
+Zašto ne više niti? &
+  Propusnost čitanja: 22,2 / 34,5 / 36,6 / 32,7 / 25,3\,GB/s za 1 / 2 / 4 / 6 / 12 niti.
+  Sa 12 niti izgradnja je sporija nego sa 6 (2,079 $\rightarrow$ 2,360\,s;
+  11,915 $\rightarrow$ 13,119\,s na 500\,MB). Intel (16 niti): najbolje 8 niti (6,571\,s),
+  sa 16 sporije (7,032\,s). \\
+\addlinespace
+Da li sinhronizacija ili false sharing koče kod? &
+  Nema atomika ni lockova u vrućim petljama, slotovi su \texttt{alignas(64)};
+  CPU vrijeme po niti 3,16--5,62\,s (najviše nit koja smješta); 1 nit: $0{,}94$--$1{,}05\times$
+  serijske verzije. \\
+\addlinespace
+Može li bolji ILP? &
+  \texttt{sa\_is}: CPI 0,693, Back-End Bound 42,2\,\% (VTune, serijski) --- čeka memoriju na zavisnim adresama. Uklonjeno jedno od dva nasumična čitanja: SA 13,36 $\rightarrow$ 11,50\,s. \\
+\addlinespace
+A prefetch? &
+  Jedini dobitak, i to samo u serijskom dijelu (Intel): serijski $1{,}16\times$, 2 niti
+  $1{,}20\times$ na nasumičnom ulazu; sa 6 niti bez efekta (6,682 naspram 6,679\,s). \\
+\addlinespace
+Zašto ne AVX2 ili \texttt{-march=native}? &
+  Izmjereno (Intel): razlike do 5\,\% bez smjera, npr.\ 6 niti 7,421 / 7,335 / 7,601\,s.
+  GCC ne vektorizuje nijednu vruću petlju („control flow in loop“). \\
+\addlinespace
+Da li veći ulaz pomaže (Gustafson)? &
+  Ne: periodični 100\,MB $1{,}36\times$, 500\,MB $1{,}25\times$; udio jedne niti raste sa 13 na
+  28\,\%; 1\,GB treba $\approx 17$\,GB RAM-a (računar ima 15,3\,GB). \\
+\addlinespace
+Više procesa ili više računara? &
+  Procesi dijele isti memorijski kontroler (zasićen na 4 niti). Prenos SA od 4\,GB preko
+  1\,Gbit/s $\approx 32$\,s (procjena) naspram 11,9\,s paralelne izgradnje. \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \end{document}
