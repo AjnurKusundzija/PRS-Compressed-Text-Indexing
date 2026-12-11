@@ -24,7 +24,8 @@ run_ok("${TIMING}" ${common} --report-tsv "${TEST_WORK_DIR}/time.tsv" --memory-r
 file(READ "${TEST_WORK_DIR}/time.tsv" timing_report)
 file(READ "${TEST_WORK_DIR}/memory.tsv" memory_report)
 foreach(operation IN ITEMS "FM-index" "suffix-array" "BWT" "C-table"
-    "checkpoint-rank" "rank()" "backward-search" "extract+sort" "count()" "locate()")
+    "checkpoint-rank" "rank()" "backward-search" "extract+sort" "count()" "locate()"
+    "count_many()" "locate_many()")
     string(FIND "${timing_report}" "\t${operation}\t" timing_position)
     string(FIND "${memory_report}" "\t${operation}\t" memory_position)
     if(timing_position LESS 0 OR memory_position LESS 0)

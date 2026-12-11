@@ -30,3 +30,8 @@
 /.vscode/ipch/
 /.vscode/.browse.VC.db*
 AGENTS.md
+CLAUDE.md
+
+# Extracted large test inputs and local helper files; the .zip archives remain tracked.
+/testing files/*/
+/testing files/*.txt

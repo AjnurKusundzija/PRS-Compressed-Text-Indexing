@@ -75,6 +75,77 @@ void expect_invalid(const std::vector<fm_index::BwtSymbol>& bwt) {
     throw std::runtime_error("Expected invalid_argument for malformed BWT symbols");
 }
 
+// Large symbol sequences (above the parallel threshold) are checked against a
+// plain sequential histogram + prefix sum. build_c_table does not require a
+// genuine BWT, so the sequences are generated directly (fast, any size).
+std::vector<fm_index::BwtSymbol> make_sequence(std::size_t size, std::size_t sentinel_at,
+                                               unsigned int alphabet, std::mt19937& generator) {
+    std::vector<fm_index::BwtSymbol> bwt(size);
+    for (auto& symbol : bwt) {
+        symbol = static_cast<fm_index::BwtSymbol>(1U + generator() % alphabet);
+    }
+    bwt.at(sentinel_at) = fm_index::bwt_sentinel;
+    return bwt;
+}
+
+void check_large(const std::vector<fm_index::BwtSymbol>& bwt) {
+    fm_index::CTable expected{};
+    for (const auto symbol : bwt) {
+        ++expected.at(symbol);
+    }
+    std::size_t smaller_symbols = 0;
+    for (auto& value : expected) {
+        const std::size_t frequency = value;
+        value = smaller_symbols;
+        smaller_symbols += frequency;
+    }
+    if (fm_index::build_c_table(bwt) != expected) {
+        throw std::runtime_error("Large C table mismatch, case " + std::to_string(checked_cases));
+    }
+    ++checked_cases;
+}
+
+void large_cases() {
+    constexpr std::size_t threshold = std::size_t{1} << 16;
+    // Not divisible by any team size used in tests, so blocks have unequal ends.
+    constexpr std::size_t size = (std::size_t{1} << 20) + 7;
+    std::mt19937 generator(20261204U);
+
+    check_large(make_sequence(size, size / 3, 4, generator));
+    check_large(make_sequence(size, 0, 256, generator));
+    check_large(make_sequence(size, size - 1, 256, generator));
+    check_large(make_sequence(threshold, threshold / 2, 4, generator));
+    check_large(make_sequence(threshold - 1, 5, 4, generator));
+    check_large(make_sequence(threshold + 1, threshold, 256, generator));
+
+    // Highest symbol (byte 255) only, apart from the sentinel.
+    std::vector<fm_index::BwtSymbol> bwt(size, 256);
+    bwt[size / 2] = fm_index::bwt_sentinel;
+    check_large(bwt);
+
+    // Repetitive text: the same short period across all thread blocks.
+    for (std::size_t i = 0; i < size; ++i) {
+        bwt[i] = static_cast<fm_index::BwtSymbol>(1U + (i % 7U) * 3U);
+    }
+    bwt[123456] = fm_index::bwt_sentinel;
+    check_large(bwt);
+
+    // Invalid inputs in the parallel branch: an exception must reach the caller,
+    // whichever thread's block contains the error.
+    auto first = make_sequence(size, size / 2, 4, generator);
+    first[0] = 257;
+    expect_invalid(first);
+    auto last = make_sequence(size, size / 2, 4, generator);
+    last[size - 1] = std::numeric_limits<fm_index::BwtSymbol>::max();
+    expect_invalid(last);
+    auto two_sentinels = make_sequence(size, 1, 4, generator);
+    two_sentinels[size - 2] = fm_index::bwt_sentinel;
+    expect_invalid(two_sentinels);
+    auto no_sentinel = make_sequence(size, 0, 4, generator);
+    no_sentinel[0] = 1;
+    expect_invalid(no_sentinel);
+}
+
 } // namespace
 
 int main() {
@@ -124,6 +195,8 @@ int main() {
         expect_invalid({0, 0});
         expect_invalid({0, 257});
         expect_invalid({0, std::numeric_limits<fm_index::BwtSymbol>::max()});
+
+        large_cases();
 
         std::cout << "Passed " << checked_cases << " C table cases\n";
     } catch (const std::exception& error) {

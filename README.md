@@ -44,8 +44,15 @@ Indeks radi nad bajtovima: pozicije su nulte bajtne pozicije, a UTF-8 se
 pretražuje bez normalizacije i zanemarivanja velikih slova. Prazan obrazac
 se odbija. Konzola prima jedan red teksta ili cijeli TXT preko `--file`, i jedan red po obrascu.
 Zadržava se puni SA; potpuno kompresovana reprezentacija ostaje za naredne
-korake. Mjerenja su dostupna kroz jedan program za vrijeme i memoriju. Nema
-OpenMP-a, CUDA-e niti drugih niti.
+korake. Mjerenja su dostupna kroz jedan program za vrijeme i memoriju. Serijski
+build (`release`) nema niti; OpenMP paralelizacija se uključuje presetom `omp-release`.
+
+## OpenMP paralelizacija
+
+U toku je OpenMP faza (grana `OMP-paralelizacija`). Paralelna verzija se prevodi
+presetom `omp-release` (opcija `FM_INDEX_OPENMP=ON`), a vrijeme po fazama izgradnje
+mjeri se sa `fm_index_cli --timing PATH` i skriptom `scripts/measure_timing.ps1`.
+Uputstvo: [OpenMP faza — build, mjerenje i profilisanje](docs/openmp/README.md).
 
 ## Mjerenje vremena i heap memorije
 

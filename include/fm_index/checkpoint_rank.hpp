@@ -24,6 +24,11 @@ public:
     // Does not check whether the input is a genuine BWT of a text.
     // Construction: O(n + alphabet_size + q*sigma), where q = floor(n/B)+1,
     // B = block_size, and sigma is the number of present symbols.
+    // With OpenMP, the BWT is split into one chunk of whole blocks per thread:
+    // pass 1 validates, packs and counts each chunk in parallel, a serial prefix
+    // sum turns the chunk histograms into starting offsets, and pass 2 fills the
+    // checkpoint rows of each chunk in parallel. The result is identical for any
+    // number of threads. Extra space: one ~2 KB histogram per thread.
     explicit CheckpointRank(std::vector<BwtSymbol> bwt, std::size_t block_size = 256);
 
     // Count symbol in BWT[0, end). end may be 0 or size().

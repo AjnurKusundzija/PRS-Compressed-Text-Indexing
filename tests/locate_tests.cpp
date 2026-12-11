@@ -1,7 +1,10 @@
 #include "fm_index/locate.hpp"
 #include "fm_index/suffix_array.hpp"
 
+#include <algorithm>
+#include <cstddef>
 #include <iostream>
+#include <numeric>
 #include <limits>
 #include <random>
 #include <stdexcept>
@@ -69,6 +72,69 @@ void generate_strings(std::string& current, std::size_t remaining, std::vector<s
         current.push_back(value);
         generate_strings(current, remaining - 1, output);
         current.pop_back();
+    }
+}
+
+// Large intervals (above the parallel threshold) are checked against a plain
+// std::sort of the selected SA rows. locate() only validates the selected rows,
+// so the "suffix array" can be any permutation of 0..text_size with the
+// sentinel position text_size somewhere; this is fast and gives full control.
+void check_large(const std::vector<std::size_t>& sa, fm_index::SearchInterval interval) {
+    auto expected = std::vector<std::size_t>(
+        sa.begin() + static_cast<std::ptrdiff_t>(interval.begin),
+        sa.begin() + static_cast<std::ptrdiff_t>(interval.end));
+    std::sort(expected.begin(), expected.end());
+    const auto original = sa;
+    require(fm_index::locate(sa, interval) == expected, "Large locate mismatch");
+    require(sa == original, "Locate must not modify the suffix array");
+    ++checked_queries;
+}
+
+void large_cases() {
+    constexpr std::size_t threshold = std::size_t{1} << 16;
+    // Not divisible by any team size used in tests; larger than several task cutoffs.
+    constexpr std::size_t text_size = (std::size_t{1} << 20) + 6;
+    std::mt19937_64 generator(20261206U);
+
+    // Random order, sentinel row first (as in a genuine SA).
+    std::vector<std::size_t> sa(text_size + 1);
+    std::iota(sa.begin() + 1, sa.end(), std::size_t{0});
+    sa[0] = text_size;
+    std::shuffle(sa.begin() + 1, sa.end(), generator);
+
+    check_large(sa, {1, text_size + 1});                       // everything
+    check_large(sa, {1, 1 + threshold});                       // exactly the threshold
+    check_large(sa, {1, threshold});                           // just below
+    check_large(sa, {1, 2 + threshold});                       // just above
+    check_large(sa, {12345, 12345 + 3 * threshold + 17});      // interior, odd length
+    check_large(sa, {text_size - 100000, text_size + 1});      // up to the last row
+    check_large(sa, {5, 5});                                   // empty
+    check_large(sa, {1, 2});                                   // one match
+
+    // Already sorted and reverse sorted (typical for repetitive texts).
+    std::iota(sa.begin() + 1, sa.end(), std::size_t{0});
+    check_large(sa, {1, text_size + 1});
+    std::reverse(sa.begin() + 1, sa.end());
+    check_large(sa, {1, text_size + 1});
+
+    // Many equal elements: the merge must not depend on strict ordering.
+    std::vector<std::size_t> equal(3 * threshold + 1, 7);
+    equal[0] = 200;                                            // sentinel row (text_size = 200)
+    check_large(equal, {1, equal.size()});
+
+    // A sentinel (or out-of-text) row in the selected interval must raise the
+    // error from the parallel branch, whichever thread's block contains it.
+    std::iota(sa.begin() + 1, sa.end(), std::size_t{0});
+    for (std::size_t row : {std::size_t{1}, text_size / 2, text_size}) {
+        auto broken = sa;
+        broken[row] = text_size;
+        expect_exception<std::invalid_argument>([&] {
+            (void)fm_index::locate(broken, {1, text_size + 1});
+        });
+        broken[row] = std::numeric_limits<std::size_t>::max();
+        expect_exception<std::invalid_argument>([&] {
+            (void)fm_index::locate(broken, {1, text_size + 1});
+        });
     }
 }
 
@@ -143,6 +209,8 @@ int main() {
         }
         check_index(bytes + bytes, patterns);
         check_index(std::string(70000, 'x'), {"x", "xx", std::string(257, 'x'), "y"});
+
+        large_cases();
 
         expect_exception<std::invalid_argument>([] { (void)fm_index::locate({}, {0, 0}); });
         expect_exception<std::invalid_argument>([&] { (void)fm_index::locate(banana_sa, {4, 2}); });

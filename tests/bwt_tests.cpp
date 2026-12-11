@@ -86,6 +86,20 @@ void exhaustive(std::string& text, std::size_t remaining) {
     }
 }
 
+// Inputs above the parallel threshold of build_bwt. The expected BWT is
+// computed row by row from the same SA, so the parallel loop must reproduce
+// the sequential definition exactly for every thread count.
+void check_large(std::string_view text) {
+    const auto sa = fm_index::build_suffix_array(text);
+    std::vector<fm_index::BwtSymbol> expected(sa.size());
+    for (std::size_t row = 0; row < sa.size(); ++row) {
+        expected[row] = sa[row] == 0
+            ? fm_index::bwt_sentinel
+            : static_cast<fm_index::BwtSymbol>(static_cast<unsigned char>(text[sa[row] - 1]) + 1U);
+    }
+    check(text, expected);
+}
+
 void expect_invalid(std::string_view text, const std::vector<std::size_t>& sa) {
     try {
         (void)fm_index::build_bwt(text, sa);
@@ -138,6 +152,23 @@ int main() {
         std::vector<fm_index::BwtSymbol> repeated(text.size() + 1, 121);
         repeated.back() = 0;
         check(text, repeated);
+
+        // Parallel path: random small and byte alphabets, and a repetitive text.
+        text.resize(std::size_t{1} << 20);
+        for (unsigned int alphabet : {4U, 256U}) {
+            for (char& value : text) {
+                value = static_cast<char>(static_cast<unsigned char>(generator() % alphabet));
+            }
+            check_large(text);
+        }
+        for (std::size_t i = 0; i < text.size(); ++i) text[i] = "ACGTGCTAGCTAACGTACGTTGCA\n"[i % 25];
+        check_large(text);
+
+        // An invalid position in the middle of a large SA must still be
+        // reported as invalid_argument, not escape a parallel region.
+        auto broken = fm_index::build_suffix_array(text);
+        broken[broken.size() / 2] = text.size() + 1;
+        expect_invalid(text, broken);
 
         expect_invalid("", {});
         expect_invalid("A", {0});

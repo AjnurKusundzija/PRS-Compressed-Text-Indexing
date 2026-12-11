@@ -19,6 +19,16 @@ execute_process(COMMAND "${CLI}" --help
 if(NOT result EQUAL 0 OR NOT output MATCHES "--file")
     message(FATAL_ERROR "CLI help failed")
 endif()
+execute_process(COMMAND "${CLI}" --timing "${document}"
+    OUTPUT_VARIABLE output ERROR_VARIABLE error RESULT_VARIABLE result TIMEOUT 10)
+if(NOT result EQUAL 0 OR NOT error STREQUAL "" OR
+   NOT output MATCHES "Niti \\(OpenMP\\): [0-9]+" OR
+   NOT output MATCHES "Sufiksni niz: +[0-9.]+ s" OR
+   NOT output MATCHES "Rank \\(Occ\\): +[0-9.]+ s" OR
+   NOT output MATCHES "Ukupno izgradnja: +[0-9.]+ s" OR
+   NOT output MATCHES "Duzina teksta: 14 bajtova")
+    message(FATAL_ERROR "CLI timing failed: ${result} ${error} ${output}")
+endif()
 function(reject)
     execute_process(COMMAND "${CLI}" ${ARGN} RESULT_VARIABLE result
         OUTPUT_VARIABLE output ERROR_VARIABLE error TIMEOUT 10)
@@ -27,6 +37,7 @@ function(reject)
     endif()
 endfunction()
 reject(--file)
+reject(--timing)
 reject(--unknown)
 reject(--file "${document}" extra)
 reject(--file "${TEST_WORK_DIR}/missing.txt")
