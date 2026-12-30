@@ -1,0 +1,14 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint flags[]; };
+layout(binding = 1) buffer B1 { uint columns[]; };
+layout(binding = 2) buffer B2 { uint ctrl[]; };
+void main() {
+    uint i = idx;
+    if (i < n) {
+        if (i == n - 1)
+            ctrl[0] = columns[i] + flags[i];
+        if (flags[i] == 0)
+            columns[i] = 0xffffffffu;
+    }
+}

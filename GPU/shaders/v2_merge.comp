@@ -1,0 +1,28 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint src[]; };
+layout(binding = 1) buffer B1 { uint owners[]; };
+layout(binding = 2) buffer B2 { uint offsets[]; };
+layout(binding = 3) buffer B3 { uint result[]; };
+layout(binding = 4) buffer B4 { uint dst[]; };
+// Each key is unique inside its pattern. Binary search just the overlapping
+// part of the other run to obtain a unique destination in the merged run.
+void main() {
+    uint i = idx;
+    if (i >= n)
+        return;
+    uint start = i - i % (2 * k), mid = start + k;
+    bool left = i < mid;
+    uint id = owners[i], first = offsets[id], end = first + result[id];
+    uint begin = max(first, left ? mid : start), limit = min(end, left ? mid + k : mid);
+    uint l = begin, r = limit, v = src[i];
+    while (l < r) {
+        uint j = (l + r) / 2;
+        if (src[j] < v)
+            l = j + 1;
+        else
+            r = j;
+    }
+    uint target = left ? i : i - (mid - min(mid, begin));
+    dst[target + (l - begin)] = v;
+}

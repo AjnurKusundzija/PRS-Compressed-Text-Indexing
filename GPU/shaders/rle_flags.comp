@@ -1,0 +1,9 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint bwt[]; };
+layout(binding = 1) buffer B1 { uint flags[]; };
+void main() {
+    uint i = idx;
+    if (i < n)
+        flags[i] = uint(i == 0 || bwt[i] != bwt[i - 1]);
+}

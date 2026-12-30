@@ -1,0 +1,19 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint sa[]; };
+layout(binding = 1) buffer B1 { uint offsets[]; };
+layout(binding = 2) buffer B2 { uint result[]; };
+void main() {
+    uint i = idx;
+    if (i >= n)
+        return;
+    uint lo = 0, hi = m;
+    while (lo + 1 < hi) {
+        uint mid = (lo + hi) / 2;
+        if (offsets[mid] <= i)
+            lo = mid;
+        else
+            hi = mid;
+    }
+    result[i] = n - m + sa[lo] - (i - offsets[lo]) * k;
+}

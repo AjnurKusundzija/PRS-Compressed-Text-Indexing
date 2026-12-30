@@ -1,0 +1,8 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint counts[]; };
+layout(binding = 1) buffer B1 { uint flags[]; };
+void main() {
+    if (idx < n)
+        flags[idx] = uint(counts[idx] != 0);
+}

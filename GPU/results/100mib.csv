@@ -1,0 +1,16 @@
+dataset,bytes,backend,mode,width,device,threads,B,status,repetitions,build_ms,gpu_ms,MiB_s,path,pool_or_estimate_bytes,setup_ms,input_ms,allocation_ms,upload_ms,download_ms,period_ms,suffix_ms,bwt_ms,rank_ms,rle_ms,read_runs_ms,export_ms,count_ms,count_many_ms,locate_ms,locate_many_ms,slice_ms,reason
+natural,104857600,omp,,,AMD Ryzen 5 2600 Six-Core Processor,6,256,OK,3,6385.0713,,15.661532236922712,omp,2306867200,,658.0752,,,,,,,,,,,0.0052,0.0916,4.1494,3.628,,
+natural,104857600,serial,,,AMD Ryzen 5 2600 Six-Core Processor,1,256,OK,3,15289.0282,,6.540638076656827,serial,2306867200,,644.3755,,,,,,,,,,,0.0048,0.0895,4.6982,4.6755,,
+natural,104857600,v1,eDevice,256,Radeon RX 570 Series 8388887,1,256,TIMEOUT,1,,,,v1 doubling,4517629336,,,,,,,,,,,,,,,,,,spawnSync build/vulkan-release/GPU/gpu_profile.exe ETIMEDOUT
+natural,104857600,v2,eDevice,256,Radeon RX 570 Series 8388887,1,256,OK,3,194.1543,99.98736,515.0542635419355,v2 periodic 221,1114279040,84.6202,644.8204,0,9.4908,0.2641,,7.9938,67.7525,16.3969,,,,0.3959,0.4169,2.334,2.4594,,
+natural,104857600,v3,eDevice,256,Radeon RX 570 Series 8388887,1,256,OK,3,35.5722,14.70704,2811.18401448322,v3 implicit 221,61778288,85.095,645.5384,0,12.6337,0.4095,35.5691,,,,,0.3719,570.6101,0.3816,0.3993,2.534,2.7087,,
+random,104857600,omp,,,AMD Ryzen 5 2600 Six-Core Processor,6,256,OK,3,14825.7581,,6.7450176460116404,omp,2306867200,,141.2363,,,,,,,,,,,0.0039,0.0908,0.0017,0.0018,,
+random,104857600,serial,,,AMD Ryzen 5 2600 Six-Core Processor,1,256,TIMEOUT,1,,,,serial,2306867200,,,,,,,,,,,,,,,,,,spawnSync build/v3/final/serial.exe ETIMEDOUT
+random,104857600,v1,eDevice,256,Radeon RX 570 Series 8388887,1,256,OK,3,5543.944,5445.6416,18.037700236510325,v1 doubling,4435190192,88.8811,134.9029,0,9.6502,103.7326,,5253.4501,74.761,8.1038,,,,0.0087,0.9716,0.0044,0.7882,,
+random,104857600,v2,eDevice,256,Radeon RX 570 Series 8388887,1,256,OK,3,3113.344,3014.56992,32.11980430045636,v2 shifted,3634011616,91.7127,144.9621,0,9.4966,1.0654,,2926.303,74.938,8.3734,,,,0.6221,0.4892,0.6512,0.6032,,
+random,104857600,v3,eDevice,256,Radeon RX 570 Series 8388887,1,256,OK,3,3117.9527,3018.24656,32.07232746025942,v3 shifted,3686444536,91.8292,136.3035,0,9.663,1.339,0.3399,2930.2467,75.2358,8.2397,,,,0.4289,0.4484,0.8522,0.8801,,
+repetitive,104857600,omp,,,AMD Ryzen 5 2600 Six-Core Processor,6,256,OK,3,4308.4644,,23.21012563083961,omp,2306867200,,702.2955,,,,,,,,,,,0.0035,0.0843,,,,
+repetitive,104857600,serial,,,AMD Ryzen 5 2600 Six-Core Processor,1,256,OK,3,5998.6416,,16.67044085447612,serial,2306867200,,690.2831,,,,,,,,,,,0.0029,0.0746,,,,
+repetitive,104857600,v1,eDevice,256,Radeon RX 570 Series 8388887,1,256,TIMEOUT,2,,,,v1 doubling,4428636576,,,,,,,,,,,,,,,,,,spawnSync build/vulkan-release/GPU/gpu_profile.exe ETIMEDOUT
+repetitive,104857600,v2,eDevice,256,Radeon RX 570 Series 8388887,1,256,OK,3,180.6742,53.04592,553.4824562665837,v2 periodic 12,1060122876,92.8555,696.8937,0,16.698,0.3701,,9.0784,11.7462,15.8282,,,,0.493,0.5153,,,,
+repetitive,104857600,v3,eDevice,256,Radeon RX 570 Series 8388887,1,256,OK,3,32.2341,13.37888,3102.3047021632374,v3 implicit 12,50370380,89.9277,706.553,0,12.2799,0.3836,32.2312,,,,,0.2333,520.5103,0.3786,0.3772,,,1.0048,

@@ -1,0 +1,56 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint words[]; };
+layout(binding = 1) buffer B1 { uint meta[]; };
+layout(binding = 2) buffer B3 { uint columns[]; };
+layout(binding = 3) buffer B4 { uint table[]; };
+layout(binding = 4) buffer B5 { uint bwt[]; };
+layout(binding = 5) buffer B6 { uint result[]; };
+// One workgroup owns a pattern. Both checkpoint tails are reduced together.
+shared uint lo, hi, leftCount, rightCount;
+void main() {
+    uint i = group, start = meta[2 * i];
+    if (lane == 0) {
+        lo = 0;
+        hi = m;
+    }
+    barrier();
+    for (uint len = meta[2 * i + 1]; len > 0; --len) {
+        uint j = start + len - 1, s = getByte(words[j / 4], j) + 1, col = columns[s];
+        if (col == 0xffffffffu) {
+            if (lane == 0) {
+                lo = 0;
+                hi = 0;
+            }
+            break;
+        }
+        uint l = lo, r = hi;
+        if (l == r)
+            break;
+        if (lane == 0) {
+            leftCount = table[col * h + l / k];
+            rightCount = table[col * h + r / k];
+        }
+        barrier();
+        uint a = 0, b = 0;
+        for (uint x = l - l % k + lane; x < l; x += W)
+            a += uint(bwt[x] == s);
+        for (uint x = r - r % k + lane; x < r; x += W)
+            b += uint(bwt[x] == s);
+        if (a != 0)
+            atomicAdd(leftCount, a);
+        if (b != 0)
+            atomicAdd(rightCount, b);
+        barrier();
+        if (lane == 0) {
+            lo = leftCount;
+            hi = rightCount;
+        }
+        barrier();
+    }
+    if (lane == 0) {
+        result[i] = hi - lo;
+        if (shift != 0)
+            result[n + i] = lo;
+    }
+}

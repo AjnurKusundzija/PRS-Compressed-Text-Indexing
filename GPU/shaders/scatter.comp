@@ -1,0 +1,25 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint sa[]; };
+layout(binding = 1) buffer B1 { uint rank[]; };
+layout(binding = 2) buffer B2 { uint hist[]; };
+layout(binding = 3) buffer B3 { uint dst[]; };
+#include "digit.glsl"
+// Each bit represents one input lane. Count only earlier lanes with the same key.
+shared uint masks[256 * (W / 32)];
+void main() {
+    for (uint j = lane; j < 256 * (W / 32); j += W)
+        masks[j] = 0;
+    barrier();
+    uint d = idx < n ? digit(idx) : 0, start = d * (W / 32), word = lane / 32,
+         bit = 1u << (lane % 32);
+    if (idx < n)
+        atomicOr(masks[start + word], bit);
+    barrier();
+    if (idx < n) {
+        uint pos = hist[d * m + group] + bitCount(masks[start + word] & (bit - 1));
+        for (uint j = 0; j < word; j++)
+            pos += bitCount(masks[start + j]);
+        dst[pos] = sa[idx];
+    }
+}

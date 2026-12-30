@@ -1,0 +1,39 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint words[]; };
+layout(binding = 1) buffer B1 { uint tail[]; };
+layout(binding = 2) buffer B2 { uint offsets[]; };
+layout(binding = 3) buffer B3 { uint groups[]; };
+layout(binding = 4) buffer B4 { uint runs[]; };
+layout(binding = 5) buffer B5 { uint ctrl[]; };
+
+// A group represents x,x-p,... . Its last row alone can have SA=0.
+void main() {
+    if (lane != 0)
+        return;
+    uint num = 0, total = 0;
+    for (uint i = 0; i < m; i++) {
+        uint x = n - m + tail[i], len = (i + 1 < m ? offsets[i + 1] : n) - offsets[i];
+        groups[3 * i] = offsets[i];
+        groups[3 * i + 1] = x;
+        groups[3 * i + 2] = len;
+        uint last = x - (len - 1) * k;
+        for (uint part = 0; part < 2; part++) {
+            uint amount = part == 0 ? len - uint(last == 0) : uint(last == 0);
+            if (amount == 0)
+                continue;
+            uint j = (x - 1) % k, s = part == 0 ? getByte(words[j / 4], j) + 1 : 0;
+            if (num > 0 && runs[3 * num - 3] == s)
+                runs[3 * num - 1] += amount;
+            else {
+                runs[3 * num] = s;
+                runs[3 * num + 1] = total;
+                runs[3 * num + 2] = amount;
+                num++;
+            }
+            total += amount;
+        }
+    }
+    ctrl[0] = num;
+    ctrl[1] = total;
+}

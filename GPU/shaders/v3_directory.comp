@@ -1,0 +1,26 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint runs[]; };
+layout(binding = 1) buffer B1 { uint counts[]; };
+layout(binding = 2) buffer B2 { uint columns[]; };
+layout(binding = 3) buffer B3 { uint entries[]; };
+// One lane per symbol. Entries are (BWT start, length, prior occurrences).
+void main() {
+    uint s = idx;
+    if (s >= 257)
+        return;
+    uint baseEntry = 0, v = 0, num = 0;
+    for (uint i = 0; i < n; i++)
+        baseEntry += uint(runs[3 * i] < s);
+    for (uint i = 0; i < n; i++)
+        if (runs[3 * i] == s) {
+            uint j = 3 * (baseEntry + num++);
+            entries[j] = runs[3 * i + 1];
+            entries[j + 1] = runs[3 * i + 2];
+            entries[j + 2] = v;
+            v += entries[j + 1];
+        }
+    counts[s] = v;
+    columns[2 * s] = baseEntry;
+    columns[2 * s + 1] = num;
+}

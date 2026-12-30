@@ -1,0 +1,25 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint sa[]; };
+layout(binding = 1) buffer B1 { uint flags[]; };
+layout(binding = 2) buffer B2 { uint prefix[]; };
+layout(binding = 3) buffer B3 { uint rank[]; };
+layout(binding = 4) buffer B4 { uint ctrl[]; };
+layout(binding = 5) buffer B5 { uint heads[]; };
+void main() {
+    uint i = idx;
+    if (i >= n)
+        return;
+    uint r = prefix[i] + flags[i];
+    rank[sa[i]] = r;
+    if (i == n - 1)
+        ctrl[0] = r;
+    if (n - 1 - (prefix[n - 1] + flags[n - 1]) <= n / 8 && (i == 0 || flags[i] != 0) && i + 1 < n &&
+        flags[i + 1] == 0) {
+        // Prefixes at i+W and i differ by exactly flags[i] for a group larger than W.
+        if (i + W < n && prefix[i + W] + flags[i + W] == r)
+            atomicOr(ctrl[2], 1);
+        else
+            heads[atomicAdd(ctrl[1], 1)] = i;
+    }
+}

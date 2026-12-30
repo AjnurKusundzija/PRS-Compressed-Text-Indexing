@@ -1,0 +1,12 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint words[]; };
+layout(binding = 1) buffer B1 { uint sa[]; };
+layout(binding = 2) buffer B2 { uint bwt[]; };
+void main() {
+    uint i = idx;
+    if (i < n) {
+        uint p = sa[i];
+        bwt[i] = p == 0 ? 0 : getByte(words[(p - 1) / 4], p - 1) + 1;
+    }
+}

@@ -1,0 +1,12 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint sa[]; };
+layout(binding = 1) buffer B1 { uint bwt[]; };
+layout(binding = 2) buffer B2 { uint a[]; };
+layout(binding = 3) buffer B3 { uint b[]; };
+void main() {
+    if (idx < n) {
+        a[idx] = sa[k + idx];
+        b[idx] = bwt[k + idx];
+    }
+}

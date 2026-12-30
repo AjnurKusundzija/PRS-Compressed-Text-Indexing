@@ -1,0 +1,13 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint sa[]; };
+layout(binding = 1) buffer B1 { uint rank[]; };
+layout(binding = 2) buffer B2 { uint flags[]; };
+uint second(uint i) { return i < n - k ? rank[i + k] : 0; }
+void main() {
+    uint i = idx;
+    if (i < n) {
+        uint a = sa[i], b = sa[i == 0 ? 0 : i - 1];
+        flags[i] = uint(rank[a] != rank[b] || second(a) != second(b));
+    }
+}

@@ -1,0 +1,17 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint sa[]; };
+layout(binding = 1) buffer B1 { uint rank[]; };
+layout(binding = 2) buffer B2 { uint hist[]; };
+#include "digit.glsl"
+shared uint bins[256];
+void main() {
+    for (uint j = lane; j < 256; j += W)
+        bins[j] = 0;
+    barrier();
+    if (idx < n)
+        atomicAdd(bins[digit(idx)], 1);
+    barrier();
+    for (uint j = lane; j < 256; j += W)
+        hist[j * m + group] = bins[j];
+}

@@ -1,0 +1,12 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint words[]; };
+layout(binding = 1) buffer B1 { uint ctrl[]; };
+// k preceding bytes are copied from the original input, even at chunk boundaries.
+void main() {
+    uint i = idx + k;
+    if (i >= n)
+        return;
+    if (getByte(words[i / 4], i) != getByte(words[(i - k) / 4], i - k))
+        atomicOr(ctrl[1], 1);
+}

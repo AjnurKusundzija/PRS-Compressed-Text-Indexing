@@ -1,0 +1,26 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint groups[]; };
+layout(binding = 1) buffer B1 { uint interval[]; };
+layout(binding = 2) buffer B2 { uint dst[]; };
+// Count positions <= x across the intersections with the match interval.
+void main() {
+    uint i = idx;
+    if (i >= n)
+        return;
+    uint lo = 0, hi = h - 1, start = interval[1], end = start + interval[0];
+    while (lo < hi) {
+        uint x = lo + (hi - lo) / 2, count = 0;
+        for (uint j = 0; j < m; j++) {
+            uint a = groups[3 * j], v = groups[3 * j + 1], b = a + groups[3 * j + 2];
+            uint left = max(start, a + (v > x ? (v - x + k - 1) / k : 0)), right = min(end, b);
+            if (right > left)
+                count += right - left;
+        }
+        if (count > shift + i)
+            hi = x;
+        else
+            lo = x + 1;
+    }
+    dst[i] = lo;
+}

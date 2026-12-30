@@ -176,3 +176,8 @@ if(BUILD_TESTING)
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/benchmark_tests.cmake"
     )
 endif()
+
+option(FM_INDEX_VULKAN "Build Vulkan compute index and benchmarks" OFF)
+if(FM_INDEX_VULKAN)
+    add_subdirectory(GPU)
+endif()

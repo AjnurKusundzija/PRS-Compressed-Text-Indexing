@@ -1,0 +1,67 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint words[]; };
+layout(binding = 1) buffer B1 { uint dst[]; };
+// Up to 1024 nonempty suffixes in 12 KiB. The empty suffix has rank zero.
+shared uint order[1024], ranks[1024], flags[1024];
+uint first(uint i) { return i < n - 1 ? ranks[i] : 0xffffffffu; }
+uint second(uint i, uint step) { return i + step < n - 1 ? ranks[i + step] : 0; }
+bool lessPair(uint a, uint b, uint step) {
+    uint x = first(a), y = first(b);
+    return x < y || (x == y && second(a, step) < second(b, step));
+}
+void main() {
+    uint size = 1;
+    while (size < n - 1)
+        size *= 2;
+    if (lane == 0)
+        dst[0] = n - 1;
+    for (uint i = lane; i < size; i += W) {
+        order[i] = i;
+        if (i < n - 1)
+            ranks[i] = getByte(words[(k + i) / 4], k + i) + 1;
+    }
+    barrier();
+    for (uint step = 1; step < n - 1; step *= 2) {
+        for (uint len = 2; len <= size; len *= 2) {
+            for (uint gap = len / 2; gap != 0; gap /= 2) {
+                for (uint i = lane; i < size; i += W) {
+                    uint j = i ^ gap;
+                    if (j > i) {
+                        uint a = order[i], b = order[j];
+                        if ((i & len) == 0 ? lessPair(b, a, step) : lessPair(a, b, step)) {
+                            order[i] = b;
+                            order[j] = a;
+                        }
+                    }
+                }
+                barrier();
+            }
+        }
+        for (uint i = lane; i < size; i += W)
+            flags[i] = uint(i == 0 || lessPair(order[i - 1], order[i], step));
+        barrier();
+        // Inclusive tree scan over change flags.
+        for (uint d = 1; d < size; d *= 2) {
+            for (uint t = lane; t < size / (2 * d); t += W) {
+                uint j = (t + 1) * 2 * d - 1;
+                flags[j] += flags[j - d];
+            }
+            barrier();
+        }
+        for (uint d = size / 4; d > 0; d /= 2) {
+            for (uint t = lane; t < size / (2 * d) - 1; t += W) {
+                uint j = (t + 1) * 2 * d - 1;
+                flags[j + d] += flags[j];
+            }
+            barrier();
+        }
+        if (flags[n - 2] == n - 1)
+            break;
+        for (uint i = lane; i < n - 1; i += W)
+            ranks[order[i]] = flags[i];
+        barrier();
+    }
+    for (uint i = lane; i < n - 1; i += W)
+        dst[i + 1] = order[i];
+}
