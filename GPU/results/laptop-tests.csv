@@ -1,0 +1,5 @@
+﻿"preset","configure","build","test","summary"
+"release","0","0","0","100% tests passed out of 11 | Total Test time (real) =  16.18 sec"
+"omp-release","0","0","0","100% tests passed out of 41 | Total Test time (real) =  78.57 sec"
+"vulkan-debug","0","0","0","100% tests passed out of 15 | Total Test time (real) = 131.59 sec"
+"vulkan-release","0","0","0","100% tests passed out of 15 | Total Test time (real) =  37.63 sec"

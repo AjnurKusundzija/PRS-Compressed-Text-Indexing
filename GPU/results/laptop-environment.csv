@@ -1,0 +1,29 @@
+category,property,value,notes
+system,Model,Acer Aspire A515-58M,Win32_ComputerSystem
+system,OS,Windows 11 Pro 10.0.26300,Win32_OperatingSystem
+CPU,Model,13th Gen Intel(R) Core(TM) i7-1355U,Win32_Processor
+CPU,Physical cores,10,Win32_Processor
+CPU,Logical processors,12,Win32_Processor
+CPU,Reported max clock MHz,1700,Win32_Processor; dynamic clock not measured
+RAM,Physical bytes,16852705280,Win32_ComputerSystem
+RAM,Initially free bytes,4313718784,"4,211,616 KiB from Win32_OperatingSystem"
+RAM,Free before 500 MB profile bytes,5200039936,gpu_profile GlobalMemoryStatusEx
+RAM,Free before 1 GB profile bytes,5185171456,gpu_profile GlobalMemoryStatusEx
+GPU,Model,Intel(R) Iris(R) Xe Graphics,Integrated GPU; shared system RAM
+GPU,Windows AdapterRAM bytes,2147479552,Win32_VideoController; not dedicated VRAM
+GPU,Driver,32.0.101.7088,Vulkan driverVersion 101.7088
+Vulkan,Instance/SDK,1.4.370 / 1.4.370.0,vulkaninfo and VULKAN_SDK
+Vulkan,Device API,1.4.323,vulkaninfo
+Vulkan,Heap size bytes,8426352640,GPU profiler at context startup
+Vulkan,Heap available bytes,7736599552,GPU profiler at context startup
+Vulkan,maxStorageBufferRange bytes,1073741820,GPU profiler device limits
+Vulkan,maxMemoryAllocationSize bytes,4294901760,GPU profiler device limits
+Build,CMake,4.5.2,winget user install
+Build,Ninja,1.13.2,winget user install
+Build,C++ compiler,GCC 14.2.0,C:/msys64/mingw64/bin/g++; UCRT64 path had no g++
+Build,Node.js,26.15.1,Portable official ZIP; SHA-256 verified
+Build,Git,2.49.0,git --version
+Build,Vulkan shader compiler,glslc available,C:/VulkanSDK/1.4.370.0/Bin
+Build,Vulkan validation layer,VK_LAYER_KHRONOS_validation available,vulkaninfo
+Dependencies,Kompute/fmt/Vulkan-Headers,CMake FetchContent configure and build succeeded,Vulkan dependency tree
+Tests,CTest,82/82 passed; 0 skipped/failed,release 11; omp-release 41; vulkan-debug 15; vulkan-release 15
