@@ -1,0 +1,32 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint words[]; };
+layout(binding = 1) buffer B1 { uint meta[]; };
+layout(binding = 2) buffer B2 { uint c[]; };
+layout(binding = 3) buffer B3 { uint columns[]; };
+layout(binding = 4) buffer B4 { uint table[]; };
+layout(binding = 5) buffer B5 { uint bwt[]; };
+layout(binding = 6) buffer B6 { uint intervals[]; };
+uint occ(uint s, uint col, uint end) {
+    uint v = table[col * h + end / k] - c[s];
+    for (uint j = end - end % k; j < end; j++)
+        v += uint(bwt[j] == s);
+    return v;
+}
+void main() {
+    uint i = idx;
+    if (i >= n)
+        return;
+    uint start = meta[2 * i], lo = 0, hi = m;
+    for (uint len = meta[2 * i + 1]; len > 0 && lo < hi; --len) {
+        uint j = start + len - 1, s = getByte(words[j / 4], j) + 1, col = columns[s];
+        if (col == 0xffffffffu) {
+            lo = hi = 0;
+            break;
+        }
+        lo = c[s] + occ(s, col, lo);
+        hi = c[s] + occ(s, col, hi);
+    }
+    intervals[2 * i] = lo;
+    intervals[2 * i + 1] = hi;
+}

@@ -1,0 +1,12 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint sa[]; };
+layout(binding = 1) buffer B1 { uint offsets[]; };
+// n is the reduced length including sentinel, m is the full length.
+void main() {
+    uint i = idx;
+    if (i < n) {
+        uint pos = m - n + sa[i];
+        offsets[i] = sa[i] < k ? 1 + pos / k : 1;
+    }
+}

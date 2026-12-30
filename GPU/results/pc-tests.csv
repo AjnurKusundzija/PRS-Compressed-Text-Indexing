@@ -1,0 +1,5 @@
+﻿"preset","configure_exit","build_exit","ctest_exit","passed","failed","total","skipped","test_seconds"
+"release","0","0","0","11","0","11","0","20.75"
+"omp-release","0","0","0","41","0","41","0","102.08"
+"vulkan-debug","0","0","0","15","0","15","0","168.61"
+"vulkan-release","0","0","0","15","0","15","0","48.58"

@@ -1,0 +1,22 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint c[]; };
+layout(binding = 1) buffer B1 { uint columns[]; };
+layout(binding = 2) buffer B2 { uint table[]; };
+layout(binding = 3) buffer B3 { uint bwt[]; };
+layout(binding = 4) buffer B4 { uint result[]; };
+shared uint value;
+void main() {
+    uint col = columns[m], end = group == 0 ? n : shift;
+    if (lane == 0)
+        value = col == 0xffffffffu ? 0 : table[col * h + end / k] - c[m];
+    barrier();
+    uint v = 0;
+    for (uint i = end - end % k + lane; i < end; i += W)
+        v += uint(bwt[i] == m);
+    if (v != 0)
+        atomicAdd(value, v);
+    barrier();
+    if (lane == 0)
+        result[group] = value;
+}

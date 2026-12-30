@@ -1,0 +1,16 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint bwt[]; };
+layout(binding = 1) buffer B1 { uint counts[]; };
+shared uint bins[257];
+void main() {
+    for (uint j = lane; j < 257; j += W)
+        bins[j] = 0;
+    barrier();
+    if (idx < n)
+        atomicAdd(bins[bwt[idx]], 1);
+    barrier();
+    for (uint j = lane; j < 257; j += W)
+        if (bins[j] != 0)
+            atomicAdd(counts[j], bins[j]);
+}

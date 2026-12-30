@@ -1,0 +1,21 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint words[]; };
+layout(binding = 1) buffer B1 { uint ctrl[]; };
+// One workgroup per candidate. A prefix match only nominates a period.
+shared uint bad;
+uint atByte(uint i) { return getByte(words[i / 4], i); }
+void main() {
+    uint p = group + 1;
+    if (lane == 0)
+        bad = 0;
+    barrier();
+    for (uint i = lane + p; i < n; i += W)
+        if (atByte(i) != atByte(i - p)) {
+            atomicOr(bad, 1);
+            break;
+        }
+    barrier();
+    if (lane == 0 && bad == 0)
+        atomicMax(ctrl[0], 0xffffffffu - p);
+}

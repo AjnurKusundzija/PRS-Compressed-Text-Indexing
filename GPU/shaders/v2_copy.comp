@@ -1,0 +1,8 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint a[]; };
+layout(binding = 1) buffer B1 { uint b[]; };
+void main() {
+    if (idx < n)
+        b[idx] = a[idx];
+}

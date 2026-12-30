@@ -1,0 +1,23 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint groups[]; };
+layout(binding = 1) buffer B1 { uint runs[]; };
+layout(binding = 2) buffer B2 { uint positions[]; };
+layout(binding = 3) buffer B3 { uint symbols[]; };
+#include "implicit.glsl"
+void main() {
+    uint i = idx;
+    if (i >= n)
+        return;
+    uint row = i + shift;
+    positions[i] = position(row);
+    uint l = 0, r = k;
+    while (l + 1 < r) {
+        uint mid = (l + r) / 2;
+        if (runs[3 * mid + 1] <= row)
+            l = mid;
+        else
+            r = mid;
+    }
+    symbols[i] = runs[3 * l];
+}

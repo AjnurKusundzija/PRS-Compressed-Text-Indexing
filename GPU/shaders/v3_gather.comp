@@ -1,0 +1,49 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint groups[]; };
+layout(binding = 1) buffer B1 { uint result[]; };
+layout(binding = 2) buffer B2 { uint offsets[]; };
+layout(binding = 3) buffer B3 { uint owners[]; };
+layout(binding = 4) buffer B4 { uint dst[]; };
+// Stable segment order is invariant under sorting by (owner, position).
+shared uint ids[W], values[W];
+#include "implicit.glsl"
+void main() {
+    uint i = idx, t = lane;
+    uint l = 0, r = k;
+    if (i < n) {
+        while (l + 1 < r) {
+            uint mid = (l + r) / 2;
+            if (offsets[mid] <= i)
+                l = mid;
+            else
+                r = mid;
+        }
+        owners[i] = l;
+        values[t] = position(result[k + l] + (i - offsets[l]));
+        ids[t] = l;
+    } else {
+        ids[t] = 0xffffffffu;
+        values[t] = 0xffffffffu;
+    }
+    barrier();
+    for (uint len = 2; len <= W; len *= 2) {
+        for (uint d = len / 2; d > 0; d /= 2) {
+            uint j = t ^ d;
+            if (j > t) {
+                bool greater = ids[t] > ids[j] || (ids[t] == ids[j] && values[t] > values[j]);
+                if (greater == ((t & len) == 0)) {
+                    uint v = values[t];
+                    values[t] = values[j];
+                    values[j] = v;
+                    v = ids[t];
+                    ids[t] = ids[j];
+                    ids[j] = v;
+                }
+            }
+            barrier();
+        }
+    }
+    if (i < n)
+        dst[i] = values[t];
+}

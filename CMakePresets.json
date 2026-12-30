@@ -61,6 +61,24 @@
       "cacheVariables": {
         "FM_INDEX_OPENMP": "ON"
       }
+    },
+    {
+      "name": "vulkan-debug",
+      "displayName": "Vulkan debug",
+      "inherits": "debug",
+      "binaryDir": "${sourceDir}/build/vulkan-debug",
+      "cacheVariables": {
+        "FM_INDEX_VULKAN": "ON"
+      }
+    },
+    {
+      "name": "vulkan-release",
+      "displayName": "Vulkan release",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build/vulkan-release",
+      "cacheVariables": {
+        "FM_INDEX_VULKAN": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -69,12 +87,16 @@
     { "name": "profile", "configurePreset": "profile" },
     { "name": "omp-debug", "configurePreset": "omp-debug" },
     { "name": "omp-release", "configurePreset": "omp-release" },
-    { "name": "omp-profile", "configurePreset": "omp-profile" }
+    { "name": "omp-profile", "configurePreset": "omp-profile" },
+    { "name": "vulkan-debug", "configurePreset": "vulkan-debug" },
+    { "name": "vulkan-release", "configurePreset": "vulkan-release" }
   ],
   "testPresets": [
     { "name": "debug", "configurePreset": "debug", "output": { "outputOnFailure": true } },
     { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true } },
     { "name": "omp-debug", "configurePreset": "omp-debug", "output": { "outputOnFailure": true } },
-    { "name": "omp-release", "configurePreset": "omp-release", "output": { "outputOnFailure": true } }
+    { "name": "omp-release", "configurePreset": "omp-release", "output": { "outputOnFailure": true } },
+    { "name": "vulkan-debug", "configurePreset": "vulkan-debug", "output": { "outputOnFailure": true } },
+    { "name": "vulkan-release", "configurePreset": "vulkan-release", "output": { "outputOnFailure": true } }
   ]
 }

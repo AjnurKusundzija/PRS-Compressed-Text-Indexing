@@ -1,0 +1,7 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint a[]; };
+void main() {
+    if (idx < n)
+        a[idx] = 0;
+}

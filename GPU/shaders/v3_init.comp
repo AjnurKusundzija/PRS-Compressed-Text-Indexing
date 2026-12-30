@@ -1,0 +1,24 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint words[]; };
+layout(binding = 1) buffer B1 { uint sa[]; };
+layout(binding = 2) buffer B2 { uint rank[]; };
+layout(binding = 3) buffer B3 { uint ctrl[]; };
+// Only byte 255 needs a ninth bit. Report its presence per block.
+shared uint high;
+void main() {
+    uint i = idx;
+    if (lane == 0)
+        high = 0;
+    barrier();
+    if (i < n) {
+        uint v = i == n - 1 ? 0 : getByte(words[i / 4], i) + 1;
+        sa[i] = i;
+        rank[i] = v;
+        if (v == 256)
+            atomicOr(high, 1);
+    }
+    barrier();
+    if (lane == 0 && high != 0)
+        atomicOr(ctrl[2], 1);
+}

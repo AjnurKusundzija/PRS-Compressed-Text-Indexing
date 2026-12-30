@@ -1,0 +1,19 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint bwt[]; };
+layout(binding = 1) buffer B1 { uint flags[]; };
+layout(binding = 2) buffer B2 { uint prefix[]; };
+layout(binding = 3) buffer B3 { uint symbols[]; };
+layout(binding = 4) buffer B4 { uint starts[]; };
+layout(binding = 5) buffer B5 { uint runs[]; };
+void main() {
+    uint i = idx;
+    if (i < n) {
+        if (flags[i] != 0) {
+            symbols[prefix[i]] = bwt[i];
+            starts[prefix[i]] = i;
+        }
+        if (i == n - 1)
+            runs[0] = prefix[i] + flags[i];
+    }
+}

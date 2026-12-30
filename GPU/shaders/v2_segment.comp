@@ -1,0 +1,39 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint sa[]; };
+layout(binding = 1) buffer B1 { uint rank[]; };
+layout(binding = 2) buffer B2 { uint heads[]; };
+// One bounded bitonic network per non-singleton class.
+layout(binding = 3) buffer B3 { uint flags[]; };
+shared uint endLane;
+shared uint keys[W], values[W];
+void main() {
+    uint first = heads[group], t = lane, i = first + t;
+    if (t == 0)
+        endLane = min(W, n - first);
+    barrier();
+    if (t > 0 && i < n && flags[i] != 0)
+        atomicMin(endLane, t);
+    barrier();
+    bool valid = t < endLane;
+    uint a = valid ? sa[i] : 0;
+    values[t] = a;
+    keys[t] = valid ? (a < n - k ? rank[a + k] : 0) : 0xffffffffu;
+    barrier();
+    for (uint len = 2; len <= W; len *= 2) {
+        for (uint d = len / 2; d > 0; d /= 2) {
+            uint j = t ^ d;
+            if (j > t && ((t & len) == 0 ? keys[t] > keys[j] : keys[t] < keys[j])) {
+                uint v = values[t];
+                values[t] = values[j];
+                values[j] = v;
+                v = keys[t];
+                keys[t] = keys[j];
+                keys[j] = v;
+            }
+            barrier();
+        }
+    }
+    if (valid)
+        sa[i] = values[t];
+}

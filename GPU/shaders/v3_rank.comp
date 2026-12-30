@@ -1,0 +1,10 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint columns[]; };
+layout(binding = 1) buffer B1 { uint entries[]; };
+layout(binding = 2) buffer B2 { uint result[]; };
+#include "occ.glsl"
+void main() {
+    if (lane < 2)
+        result[lane] = occ(m, lane == 0 ? n : shift);
+}

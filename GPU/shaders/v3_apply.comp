@@ -1,0 +1,12 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint sa[]; };
+layout(binding = 1) buffer B1 { uint rank[]; };
+layout(binding = 2) buffer B2 { uint heads[]; };
+layout(binding = 3) buffer B3 { uint pending[]; };
+// No write to the old rank array until every active workgroup has read it.
+void main() {
+    uint i = heads[2 * group] + lane;
+    if (lane < heads[2 * group + 1])
+        rank[sa[i]] = pending[i];
+}

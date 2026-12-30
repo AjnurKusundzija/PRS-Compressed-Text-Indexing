@@ -1,0 +1,11 @@
+dataset,bytes,backend,mode,width,device,threads,B,status,repetitions,build_ms,gpu_ms,MiB_s,path,pool_or_estimate_bytes,setup_ms,input_ms,allocation_ms,upload_ms,download_ms,period_ms,suffix_ms,bwt_ms,rank_ms,rle_ms,read_runs_ms,export_ms,count_ms,count_many_ms,locate_ms,locate_many_ms,slice_ms,reason
+test-1GB.txt,1000000000,omp,,,AMD Ryzen 5 2600 Six-Core Processor,6,256,SKIP,0,,,,,0,,,,,,,,,,,,,,,,,,SKIP SA-IS estimate 22 bytes per byte exceeds 75 percent available RAM
+test-1GB.txt,1000000000,serial,,,AMD Ryzen 5 2600 Six-Core Processor,1,256,SKIP,0,,,,,0,,,,,,,,,,,,,,,,,,SKIP SA-IS estimate 22 bytes per byte exceeds 75 percent available RAM
+test-1GB.txt,1000000000,v1,eDevice,256,Radeon RX 570 Series 8388887,1,256,SKIP,0,,,,,0,,,,,,,,,,,,,,,,,,SKIP Buffer exceeds uint32 or Vulkan storage/allocation range
+test-1GB.txt,1000000000,v2,eDevice,256,Radeon RX 570 Series 8388887,1,256,SKIP,0,,,,,0,,,,,,,,,,,,,,,,,,SKIP Buffer exceeds uint32 or Vulkan storage/allocation range
+test-1GB.txt,1000000000,v3,eDevice,256,Radeon RX 570 Series 8388887,1,256,OK,3,215.9653,110.40448,4415.868273311731,v3 implicit 25,50371588,91.429,383.0125,0,106.441,0.388,215.9608,,,,,0.2147,4899.8243,0.3759,0.3421,,,1.239,
+test-500MB.txt,500000000,omp,,,AMD Ryzen 5 2600 Six-Core Processor,6,256,SKIP,0,,,,,0,,,,,,,,,,,,,,,,,,SKIP SA-IS estimate 22 bytes per byte exceeds 75 percent available RAM
+test-500MB.txt,500000000,serial,,,AMD Ryzen 5 2600 Six-Core Processor,1,256,SKIP,0,,,,,0,,,,,,,,,,,,,,,,,,SKIP SA-IS estimate 22 bytes per byte exceeds 75 percent available RAM
+test-500MB.txt,500000000,v1,eDevice,256,Radeon RX 570 Series 8388887,1,256,SKIP,0,,,,,0,,,,,,,,,,,,,,,,,,SKIP Suffix construction exceeds memory budget
+test-500MB.txt,500000000,v2,eDevice,256,Radeon RX 570 Series 8388887,1,256,SKIP,0,,,,,0,,,,,,,,,,,,,,,,,,SKIP Suffix construction exceeds memory budget
+test-500MB.txt,500000000,v3,eDevice,256,Radeon RX 570 Series 8388887,1,256,OK,3,113.4125,59.0456,4204.449758211176,v3 implicit 25,50371588,114.4326,233.5494,0,56.1139,0.5483,113.4091,,,,,0.253,2630.0734,0.4295,0.4562,,,1.4114,

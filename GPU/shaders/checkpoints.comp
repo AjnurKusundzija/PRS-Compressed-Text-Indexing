@@ -1,0 +1,17 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint bwt[]; };
+layout(binding = 1) buffer B1 { uint columns[]; };
+layout(binding = 2) buffer B2 { uint table[]; };
+shared uint bins[257];
+void main() {
+    for (uint j = lane; j < m; j += W)
+        bins[j] = 0;
+    barrier();
+    uint first = group * k;
+    for (uint j = lane; j < min(k, n - first); j += W)
+        atomicAdd(bins[columns[bwt[first + j]]], 1);
+    barrier();
+    for (uint j = lane; j < m; j += W)
+        table[j * h + group] = bins[j];
+}

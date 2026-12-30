@@ -1,0 +1,19 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint sa[]; };
+layout(binding = 1) buffer B1 { uint ranges[]; };
+layout(binding = 2) buffer B2 { uint hits[]; };
+void main() {
+    uint i = idx;
+    if (i >= n)
+        return;
+    uint l = 0, r = k;
+    while (l + 1 < r) {
+        uint mid = (l + r) / 2;
+        if (ranges[2 * mid] <= i)
+            l = mid;
+        else
+            r = mid;
+    }
+    hits[i] = sa[ranges[2 * l + 1] + (i - ranges[2 * l])];
+}

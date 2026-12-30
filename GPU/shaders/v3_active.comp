@@ -1,0 +1,50 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint sa[]; };
+layout(binding = 1) buffer B1 { uint rank[]; };
+layout(binding = 2) buffer B2 { uint heads[]; };
+layout(binding = 3) buffer B3 { uint pending[]; };
+layout(binding = 4) buffer B4 { uint nextHeads[]; };
+layout(binding = 5) buffer B5 { uint ctrl[]; };
+shared uint keys[W], values[W];
+uint lower(uint l, uint r, uint value) {
+    while (l < r) {
+        uint mid = (l + r) / 2;
+        if (keys[mid] < value)
+            l = mid + 1;
+        else
+            r = mid;
+    }
+    return l;
+}
+void main() {
+    uint first = heads[2 * group], len = heads[2 * group + 1], t = lane, i = first + t;
+    uint a = t < len ? sa[i] : 0;
+    values[t] = a;
+    keys[t] = t < len ? (a < n - k ? rank[a + k] : 0) : 0xffffffffu;
+    barrier();
+    for (uint width = 2; width <= W; width *= 2) {
+        for (uint d = width / 2; d > 0; d /= 2) {
+            uint j = t ^ d;
+            if (j > t && ((t & width) == 0 ? keys[t] > keys[j] : keys[t] < keys[j])) {
+                uint v = values[t];
+                values[t] = values[j];
+                values[j] = v;
+                v = keys[t];
+                keys[t] = keys[j];
+                keys[j] = v;
+            }
+            barrier();
+        }
+    }
+    if (t >= len)
+        return;
+    sa[i] = values[t];
+    bool head = t == 0 || keys[t] != keys[t - 1];
+    pending[i] = first + (head ? t : lower(0, t, keys[t]));
+    if (head && t + 1 < len && keys[t] == keys[t + 1]) {
+        uint slot = atomicAdd(ctrl[1], 1);
+        nextHeads[2 * slot] = i;
+        nextHeads[2 * slot + 1] = lower(t + 2, len, keys[t] + 1) - t;
+    }
+}

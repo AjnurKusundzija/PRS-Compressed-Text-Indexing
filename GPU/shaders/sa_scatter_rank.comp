@@ -1,0 +1,16 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint sa[]; };
+layout(binding = 1) buffer B1 { uint flags[]; };
+layout(binding = 2) buffer B2 { uint prefix[]; };
+layout(binding = 3) buffer B3 { uint rank[]; };
+layout(binding = 4) buffer B4 { uint lastRank[]; };
+void main() {
+    uint i = idx;
+    if (i < n) {
+        uint r = flags[i] + prefix[i];
+        rank[sa[i]] = r;
+        if (i == n - 1)
+            lastRank[0] = r;
+    }
+}

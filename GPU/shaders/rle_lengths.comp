@@ -1,0 +1,13 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint starts[]; };
+layout(binding = 1) buffer B1 { uint lengths[]; };
+layout(binding = 2) buffer B2 { uint heads[]; };
+layout(binding = 3) buffer B3 { uint symbols[]; };
+void main() {
+    uint i = idx;
+    if (i < n) {
+        symbols[i] = heads[i];
+        lengths[i] = (i + 1 < n ? starts[i + 1] : k) - starts[i];
+    }
+}

@@ -1,0 +1,13 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint sa[]; };
+layout(binding = 1) buffer B1 { uint dst[]; };
+// Cyclic shift puts indices in second-key order. The unique sentinel
+// decides every suffix comparison before cyclic wrap can affect it.
+void main() {
+    uint i = idx;
+    if (i < n) {
+        uint x = sa[i];
+        dst[i] = x >= k ? x - k : n - k + x;
+    }
+}

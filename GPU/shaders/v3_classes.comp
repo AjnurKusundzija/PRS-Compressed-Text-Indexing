@@ -1,0 +1,48 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint sa[]; };
+layout(binding = 1) buffer B1 { uint flags[]; };
+layout(binding = 2) buffer B2 { uint prefix[]; };
+layout(binding = 3) buffer B3 { uint rank[]; };
+layout(binding = 4) buffer B4 { uint ctrl[]; };
+layout(binding = 5) buffer B5 { uint heads[]; };
+uint key(uint i) { return prefix[i] + flags[i]; }
+uint lower(uint l, uint r, uint value) {
+    while (l < r) {
+        uint mid = (l + r) / 2;
+        if (key(mid) < value)
+            l = mid + 1;
+        else
+            r = mid;
+    }
+    return l;
+}
+void main() {
+    uint i = idx;
+    if (i >= n)
+        return;
+    uint last = key(n - 1), r = key(i);
+    if (i == n - 1)
+        ctrl[0] = last;
+    if (n - 1 - last > n / 8) {
+        rank[sa[i]] = r;
+        return;
+    }
+    // Global interval starts remain comparable after a class splits.
+    bool head = i == 0 || flags[i] != 0;
+    bool sparse = n - 1 - last <= n / 64;
+    rank[sa[i]] = sparse ? (head ? i : lower(0, i, r)) : r;
+    if (head && i + 1 < n && flags[i + 1] == 0) {
+        if (i + W < n && key(i + W) == r)
+            atomicOr(ctrl[2], 1);
+        else {
+            uint slot = atomicAdd(ctrl[1], 1);
+            if (!sparse) {
+                heads[slot] = i;
+                return;
+            }
+            heads[2 * slot] = i;
+            heads[2 * slot + 1] = lower(i + 2, min(n, i + W), r + 1) - i;
+        }
+    }
+}

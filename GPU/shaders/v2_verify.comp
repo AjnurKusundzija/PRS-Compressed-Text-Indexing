@@ -1,0 +1,11 @@
+#version 450
+#include "common.glsl"
+layout(binding = 0) buffer B0 { uint words[]; };
+layout(binding = 1) buffer B1 { uint ctrl[]; };
+void main() {
+    uint p = 0xffffffffu - ctrl[0], i = idx;
+    if (i < n && getByte(words[i / 4], i) == 255)
+        atomicOr(ctrl[2], 1);
+    if (i < n && i >= p && getByte(words[i / 4], i) != getByte(words[(i - p) / 4], i - p))
+        atomicOr(ctrl[1], 1);
+}
